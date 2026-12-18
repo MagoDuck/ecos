@@ -1,0 +1,16 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>TMX viewer</title>
+<style>body{background:#111;color:#ddd;font:12px monospace;margin:4px}canvas{image-rendering:pixelated}</style></head><body><canvas id="c"></canvas>
+<script>
+(async()=>{const q=new URLSearchParams(location.search);const file=q.get('f')||'Dungeon Tileset.tmx';const S=+(q.get('s')||2);const only=q.get('layers');const grid=q.get('grid');
+const txt=await (await fetch('../../5Tiled_files/'+file)).text();const doc=new DOMParser().parseFromString(txt,'text/xml');
+const ts=[...doc.querySelectorAll('tileset')].map(t=>({first:+t.getAttribute('firstgid'),cols:+t.getAttribute('columns'),src:t.querySelector('image').getAttribute('source')}));
+for(const t of ts){t.img=new Image();t.img.src='../../5Tiled_files/'+t.src;await t.img.decode();}
+const layers=[...doc.querySelectorAll('layer')].filter(l=>!only||only.split(',').includes(l.getAttribute('name')));
+let cells=[];let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;
+layers.forEach((l,li)=>{l.querySelectorAll('chunk').forEach(ch=>{const cx=+ch.getAttribute('x'),cy=+ch.getAttribute('y'),w=+ch.getAttribute('width');ch.textContent.trim().split(/[\s,]+/).map(Number).forEach((g,i)=>{if(!g)return;const x=cx+i%w,y=cy+(i/w|0);cells.push({li,x,y,g});minx=Math.min(minx,x);miny=Math.min(miny,y);maxx=Math.max(maxx,x);maxy=Math.max(maxy,y);});});});
+const c=document.getElementById('c');c.width=(maxx-minx+1)*16*S;c.height=(maxy-miny+1)*16*S;const x=c.getContext('2d');x.imageSmoothingEnabled=false;x.scale(S,S);
+for(const e of cells){let g=e.g;const fh=(g&0x80000000)!==0,fv=(g&0x40000000)!==0,fd=(g&0x20000000)!==0;g&=0x1fffffff;let t=null;for(const tt of ts)if(g>=tt.first)t=tt;const id=g-t.first;const sx=(id%t.cols)*16,sy=(id/t.cols|0)*16;
+x.save();x.translate((e.x-minx)*16+8,(e.y-miny)*16+8);if(fd){x.rotate(Math.PI/2);x.scale(1,-1);}if(fh)x.scale(-1,1);if(fv)x.scale(1,-1);x.drawImage(t.img,sx,sy,16,16,-8,-8,16,16);x.restore();}
+if(grid){x.font='4px monospace';x.fillStyle='#ff0';for(const e of cells){if(e.li)continue;x.fillText((e.g&0x1fffffff)-1,(e.x-minx)*16+1,(e.y-miny)*16+5);}}
+})();
+</script></body></html>

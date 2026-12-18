@@ -1,0 +1,6 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Catalog</title>
+<style>body{background:#2b2b3a;color:#ddd;font:11px monospace;margin:6px}h3{margin:6px 0 2px;color:#fc6}.it{display:inline-block;margin:3px;text-align:center;vertical-align:bottom}.it img{image-rendering:pixelated;background:#454560;display:block;margin:auto}</style></head>
+<body><script src="catalog_list.js"></script><script>
+const S=+(new URLSearchParams(location.search).get('s')||4);const only=new URLSearchParams(location.search).get('d');
+for(const [d,files] of Object.entries(CATALOG)){if(only&&!d.includes(only))continue;document.write('<h3>'+d+'</h3>');for(const f of files){document.write('<div class="it"><img src="../../'+d+'/'+f+'" onload="this.width=this.naturalWidth*'+S+'">'+f.replace('.png','')+'</div>');}}
+</script></body></html>

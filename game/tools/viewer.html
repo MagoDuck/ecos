@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Asset viewer</title>
+<style>body{background:#222;color:#ddd;font:12px monospace;margin:8px}canvas{image-rendering:pixelated;display:block;margin:4px 0}</style></head>
+<body><div><input id="p" size="80" value="../../2 Dungeon Tileset/1 Tiles/Tileset.png"> scale <input id="s" size="3" value="3"> grid <input id="g" size="3" value="16"> <button onclick="show()">show</button></div>
+<canvas id="c"></canvas>
+<script>
+function show(){const img=new Image();img.onload=()=>{const s=+document.getElementById('s').value,g=+document.getElementById('g').value;const c=document.getElementById('c');c.width=img.width*s;c.height=img.height*s;const x=c.getContext('2d');x.imageSmoothingEnabled=false;x.fillStyle='#3a3a50';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+if(g>0){x.strokeStyle='rgba(255,0,255,.35)';x.fillStyle='#ff0';x.font='9px monospace';const cols=img.width/g|0;for(let yy=0;yy<img.height/g;yy++)for(let xx=0;xx<cols;xx++){x.strokeRect(xx*g*s+.5,yy*g*s+.5,g*s,g*s);x.fillText(yy*cols+xx,xx*g*s+1,yy*g*s+9);}}};img.src=document.getElementById('p').value;}
+const q=new URLSearchParams(location.search);if(q.get("p"))p.value=q.get("p");s.value=q.get("s")||3;g.value=q.get("g")||16;show();
+</script></body></html>

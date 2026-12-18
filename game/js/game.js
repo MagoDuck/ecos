@@ -1,0 +1,934 @@
+'use strict';
+/*
+ * Núcleo do jogo: estados, ciclo principal, câmera, iluminação, criação de andares,
+ * coleta de itens, eventos de combate, morte/renascimento, vitória e salvamento.
+ */
+DG.FLOOR_NAMES = {
+  1: 'Celas Esquecidas', 2: 'Corredores Úmidos', 3: 'Ninho do Rei Rato', 4: 'Catacumbas', 5: 'Arsenal Abandonado',
+  6: 'Salão de Guerra', 7: 'Criptas Profundas', 8: 'Templo Profanado', 9: 'Altar do Abismo',
+};
+DG.SAVE_KEY = 'ecos_da_masmorra_save_v1';
+
+DG.Game = class {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.view = document.createElement('canvas');
+    this.vctx = this.view.getContext('2d');
+    this.dark = document.createElement('canvas');
+    this.dctx = this.dark.getContext('2d');
+    this.state = 'loading';
+    this.loadProgress = 0;
+    this.fx = new DG.Particles();
+    this.lights = [];
+    this.timedLights = [];
+    this.hazards = [];
+    this.messages = [];
+    this.banner = null;
+    this.time = 0;
+    this.realTime = 0;
+    this.shakeT = 0;
+    this.shakeMag = 0;
+    this.flashT = 0;
+    this.flashColor = '#fff';
+    this.cam = { x: 0, y: 0 };
+    this.enemies = [];
+    this.objects = [];
+    this.projectiles = [];
+    this.solids = [];
+    this.autoPickupItems = true;
+    this.uiBlocksMouse = false;
+    this.target = null;
+    this.targetT = 0;
+    this.boss = null;
+    this.screens = new DG.Screens(this);
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  // ------------------------------------------------------------------ tela
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.floor(window.innerWidth * dpr), H = Math.floor(window.innerHeight * dpr);
+    this.canvas.width = W;
+    this.canvas.height = H;
+    this.canvas.style.width = W / dpr + 'px';
+    this.canvas.style.height = H / dpr + 'px';
+    this.S = Math.max(2, Math.floor(Math.min(W / 420, H / 240)));
+    this.U = Math.max(2, Math.round(this.S * 0.6));
+    this.viewW = Math.ceil(W / this.S);
+    this.viewH = Math.ceil(H / this.S);
+    this.view.width = this.viewW;
+    this.view.height = this.viewH;
+    this.dark.width = this.viewW;
+    this.dark.height = this.viewH;
+    this.uiW = W / this.U;
+    this.uiH = H / this.U;
+    this.ctx.imageSmoothingEnabled = false;
+    this.vctx.imageSmoothingEnabled = false;
+  }
+
+  mouseUI() {
+    return { x: DG.Input.mouse.x / this.U, y: DG.Input.mouse.y / this.U };
+  }
+  mouseWorld() {
+    const c = this.camPix || this.cam;
+    return { x: DG.Input.mouse.x / this.S + c.x, y: DG.Input.mouse.y / this.S + c.y };
+  }
+  worldToUI(x, y) {
+    const c = this.camPix || this.cam;
+    return { x: ((x - c.x) * this.S) / this.U, y: ((y - c.y) * this.S) / this.U };
+  }
+
+  // ------------------------------------------------------------------ partidas
+  hasSave() {
+    try {
+      return !!localStorage.getItem(DG.SAVE_KEY);
+    } catch (e) {
+      return false;
+    }
+  }
+  save() {
+    try {
+      localStorage.setItem(DG.SAVE_KEY, JSON.stringify({ player: this.player.serialize(), floor: this.floor, runSeed: this.runSeed, floorState: this.serializeFloor() }));
+    } catch (e) { /* armazenamento indisponível */ }
+  }
+  clearSave() {
+    try {
+      localStorage.removeItem(DG.SAVE_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
+  newRun(clsId) {
+    this.player = new DG.Player(clsId);
+    this.runSeed = (Math.random() * 1e9) | 0;
+    this.goToFloor(1);
+  }
+  continueRun() {
+    try {
+      const s = JSON.parse(localStorage.getItem(DG.SAVE_KEY));
+      this.player = new DG.Player(s.player.clsId, s.player);
+      this.runSeed = s.runSeed;
+      this.goToFloor(s.floor, s.floorState);
+    } catch (e) {
+      console.error(e);
+      this.clearSave();
+      this.state = 'title';
+    }
+  }
+
+  goToFloor(n, floorState = null) {
+    this.floor = n;
+    this.loadFloor(n);
+    if (floorState) {
+      try {
+        this.applyFloor(floorState);
+      } catch (e) {
+        console.error('Estado do andar inválido; recomeçando o andar.', e);
+        this.loadFloor(n);
+      }
+    }
+    this.state = 'transition';
+    this.transT = 0;
+    this.save();
+  }
+
+  loadFloor(n) {
+    const seed = (this.runSeed + n * 100003) >>> 0;
+    const data = DG.Generator.generate(n, seed);
+    this.dun = new DG.Dungeon(data);
+    const spawns = DG.Populate.run(this.dun, n, new DG.RNG(seed ^ 0x9e3779b9));
+    this.fx.clear();
+    this.enemies = [];
+    this.objects = [];
+    this.projectiles = [];
+    this.hazards = [];
+    this.timedLights = [];
+    this.target = null;
+    this.boss = null;
+    this.bossDefeated = false;
+    this.bossDoorPending = false;
+    this.victoryT = null;
+    this.messages = [];
+    this.banner = null;
+    this.interactTarget = null;
+    this.secretHp = 4;
+    this.buildObjects(spawns.objects);
+    for (const d of this.dun.doors) this.objects.push(new DG.Obj.Door(d, this));
+    for (const e of spawns.enemies) {
+      const en = new DG.Enemy(e.type, e.x, e.y, n, e.elite);
+      en.keyGuard = !!e.keyGuard;
+      this.enemies.push(en);
+    }
+    if (spawns.boss) {
+      const b = new DG.Boss(n, spawns.boss.x, spawns.boss.y, spawns.boss.room);
+      b.spawn = { x: b.x, y: b.y };
+      this.enemies.push(b);
+      this.bossEntity = b;
+    } else this.bossEntity = null;
+    // identificadores estáveis (mesma semente = mesma ordem) para salvar o estado do andar
+    this.objects.forEach((o, i) => (o.sid = i));
+    this.initialObjCount = this.objects.length;
+    this.enemies.forEach((e, i) => (e.sid = i));
+    this.enemyCount = this.enemies.length;
+    this.startPos = spawns.start;
+    const p = this.player;
+    p.x = spawns.start.x;
+    p.y = spawns.start.y;
+    p.state = 'normal';
+    p.kx = p.ky = 0;
+    p.invuln = 1.5;
+    p.setFacing(0, 1);
+    this.dun.render();
+    this.minimap = null;
+    this.snapCamera();
+    this.darkness = Math.min(0.86, 0.6 + n * 0.028);
+  }
+
+  /**
+   * Estado do andar atual para o salvamento: o que já foi aberto, quebrado, coletado ou derrotado.
+   * Sem isso, "Salvar e sair" + "Continuar" regenerava o andar com baús cheios (loot infinito).
+   */
+  serializeFloor() {
+    if (!this.dun || !this.player) return null;
+    const present = new Set();
+    for (const o of this.objects) if (o.sid !== undefined && !o.removed) present.add(o.sid);
+    const removed = [];
+    for (let i = 0; i < this.initialObjCount; i++) if (!present.has(i)) removed.push(i);
+    const opened = [], pulled = [], doors = [], drops = [];
+    for (const o of this.objects) {
+      if (o.removed) continue;
+      if (o instanceof DG.Obj.Chest && o.opened && o.pending === undefined) opened.push(o.sid);
+      else if (o instanceof DG.Obj.Chest && o.pending !== undefined) {
+        // baú aberto há menos de 0,35 s: o loot ainda não caiu, então ele conta como fechado
+      } else if (o instanceof DG.Obj.Lever && o.pulled) pulled.push(o.sid);
+      else if (o instanceof DG.Obj.Door && !o.locked && o.target === 5) doors.push(o.sid);
+      else if (o instanceof DG.Obj.Pickup && o.sid === undefined) {
+        drops.push({ type: o.type, amount: o.amount, id: o.id, item: o.item, x: Math.round(o.x), y: Math.round(o.y) });
+      }
+    }
+    const alive = new Set();
+    for (const e of this.enemies) if (!e.dead && e.sid !== undefined) alive.add(e.sid);
+    const dead = [];
+    for (let i = 0; i < this.enemyCount; i++) if (!alive.has(i)) dead.push(i);
+    let explored = '';
+    for (let i = 0; i < this.dun.explored.length; i++) explored += this.dun.explored[i] ? '1' : '0';
+    const p = this.player;
+    return {
+      removed, opened, pulled, doors, dead, drops, explored,
+      secret: !!(this.dun.secret && this.dun.secret.open),
+      secretHp: this.secretHp,
+      keys: p.inv.keys,
+      x: Math.round(p.x), y: Math.round(p.y),
+    };
+  }
+
+  applyFloor(fs) {
+    const p = this.player;
+    const removed = new Set(fs.removed || []);
+    this.objects = this.objects.filter((o) => o.sid === undefined || !removed.has(o.sid));
+    const bySid = new Map();
+    for (const o of this.objects) if (o.sid !== undefined) bySid.set(o.sid, o);
+    for (const sid of fs.opened || []) {
+      const c = bySid.get(sid);
+      if (c instanceof DG.Obj.Chest) { c.opened = true; c.t = 1; }
+    }
+    for (const sid of fs.pulled || []) {
+      const l = bySid.get(sid);
+      if (l instanceof DG.Obj.Lever) { l.pulled = true; l.done = true; l.t = 1; }
+    }
+    for (const sid of fs.doors || []) {
+      const d = bySid.get(sid);
+      if (d instanceof DG.Obj.Door) { d.locked = false; d.target = d.frame = 5; d.setBlocking(false); }
+    }
+    if (fs.secret) this.dun.openSecret();
+    if (fs.secretHp !== undefined) this.secretHp = fs.secretHp;
+    // inimigos derrotados não voltam
+    const dead = new Set(fs.dead || []);
+    const bossDead = this.bossEntity && dead.has(this.bossEntity.sid);
+    this.enemies = this.enemies.filter((e) => !dead.has(e.sid));
+    if (bossDead) {
+      this.bossDefeated = true;
+      for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; o.target = o.frame = 5; o.setBlocking(false); }
+      if (this.floor >= DG.FINAL_FLOOR) this.victoryT = 1.5;
+      else if (this.trapdoor) { this.trapdoor.hidden = false; this.trapdoor.open = true; this.trapdoor.t = 1; }
+    }
+    // itens que estavam no chão
+    let maxId = DG.Items.nextId - 1;
+    for (const d of fs.drops || []) {
+      if (d.type === 'cons' && !DG.CONSUMABLES[d.id]) continue;
+      if (d.type === 'item' && !d.item) continue;
+      this.objects.push(new DG.Obj.Pickup({ ...d, delay: 0.5 }));
+      if (d.item && d.item.id > maxId) maxId = d.item.id;
+    }
+    DG.Items.nextId = maxId + 1;
+    if (typeof fs.explored === 'string' && fs.explored.length === this.dun.explored.length) {
+      for (let i = 0; i < fs.explored.length; i++) this.dun.explored[i] = fs.explored.charCodeAt(i) === 49 ? 1 : 0;
+      for (const r of this.dun.rooms) if (r.x !== undefined && this.dun.explored[this.dun.idx(r.x + 1, r.y + 1)]) r.seen = true;
+    }
+    p.inv.keys = fs.keys | 0;
+    // volta à posição salva, se ela ainda for livre
+    this.solids = this.objects.filter((o) => o.solidBox && !o.removed);
+    if (Number.isFinite(fs.x) && Number.isFinite(fs.y) && !p.blocked(this, fs.x, fs.y)) {
+      p.x = fs.x;
+      p.y = fs.y;
+      this.snapCamera();
+    }
+  }
+
+  buildObjects(list) {
+    const O = DG.Obj;
+    for (const o of list) {
+      let obj = null;
+      switch (o.kind) {
+        case 'decor': obj = new O.Decor(o); break;
+        case 'crate': obj = new O.Crate(o); break;
+        case 'chest': obj = new O.Chest(o); break;
+        case 'spikes': obj = new O.Spikes(o, this); break;
+        case 'fire': obj = new O.FireTrap(o, this); break;
+        case 'arrowTrap': obj = new O.ArrowTrap(o, this); break;
+        case 'torch': obj = new O.Torch(o); break;
+        case 'brazier': obj = new O.Brazier(o); break;
+        case 'lever': obj = new O.Lever(o); break;
+        case 'trapdoor': obj = new O.Trapdoor(o); this.trapdoor = obj; break;
+        case 'gold': obj = new O.Pickup({ type: 'gold', x: o.x, y: o.y, amount: o.amount, delay: 0 }); break;
+        case 'key': obj = new O.Pickup({ type: 'key', x: o.x, y: o.y, delay: 0 }); break;
+      }
+      if (obj) this.objects.push(obj);
+    }
+  }
+
+  // ------------------------------------------------------------------ eventos usados pelas entidades
+  spawnArrow(owner, dir, dmg, o = {}) {
+    this.projectiles.push(new DG.Projectile({
+      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 4, z: 8, vx: dir.x * (o.speed || 230), vy: dir.y * (o.speed || 230),
+      dmg, owner: 'player', kind: 'arrow', radius: o.big ? 4 : 3, pierce: o.pierce || 0, life: 0.9, big: !!o.big, knock: o.big ? 160 : 80,
+    }));
+  }
+  spawnFireball(owner, dir, dmg, o = {}) {
+    this.projectiles.push(new DG.Projectile({
+      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 4, z: 8, vx: dir.x * (o.speed || 170), vy: dir.y * (o.speed || 170),
+      dmg, owner: 'player', kind: 'fireball', radius: o.meteor ? 6 : 3, aoe: o.aoe || 12, life: o.life || 1.0, scale: o.scale || 1, meteor: !!o.meteor, knock: 110,
+    }));
+  }
+  spawnEnemyFireball(owner, dir, dmg, o = {}) {
+    const s = owner.scale || 1;
+    this.projectiles.push(new DG.Projectile({
+      x: owner.x + dir.x * 6 * s, y: owner.y - 2 + dir.y * 4, z: 8 * s, vx: dir.x * (o.speed || 110), vy: dir.y * (o.speed || 110),
+      dmg, owner: 'enemy', kind: 'efireball', radius: 3, aoe: 8, life: 3, scale: 1, ownerName: owner.name,
+    }));
+  }
+  spawnMinion(type, x, y) {
+    const e = new DG.Enemy(type, x, y, this.floor, false);
+    const b = this.bossEntity;
+    const inRoom = !b || this.dun.roomAt(x, y) === this.dun.rooms[b.room];
+    if (!inRoom || e.blocked(this, x, y)) {
+      e.x = this.bossEntity ? this.bossEntity.x : x;
+      e.y = this.bossEntity ? this.bossEntity.y : y;
+    }
+    e.minion = true;
+    e.alerted = true;
+    e.state = 'chase';
+    e.xp = Math.round(e.xp * 0.5);
+    this.enemies.push(e);
+    this.fx.smoke(e.x, e.y - 6, 5, { alpha: 0.5, tint: '#c060ff' });
+  }
+
+  addLight(x, y, r, life = 0, color = 'o') {
+    if (life > 0) this.timedLights.push({ x, y, r, life, life0: life, color });
+    else this.lights.push({ x, y, r, color });
+  }
+  addHazard(h) {
+    h.hit = false;
+    h.delay = h.delay || 0;
+    this.hazards.push(h);
+  }
+  shake(mag, t) {
+    this.shakeMag = Math.max(this.shakeMag, mag);
+    this.shakeT = Math.max(this.shakeT, t);
+  }
+  flashScreen(color, t) {
+    this.flashColor = color;
+    this.flashT = t;
+    this.flashT0 = t;
+  }
+  message(text, color = '#f2ead8') {
+    this.messages.push({ text, color, t: 0 });
+    if (this.messages.length > 5) this.messages.shift();
+  }
+  setTarget(e) {
+    if (e.boss) return;
+    this.target = e;
+    this.targetT = 4;
+  }
+
+  hitBreakables(x, y, r, dir, dmg) {
+    for (const o of this.objects) {
+      if (!o.breakable || o.removed) continue;
+      if (DG.dist(x, y, o.x, o.y - 6) <= r + 6) o.damage(this, dmg);
+    }
+    this.damageSecretAt(x, y, dmg, r);
+  }
+
+  damageSecretAt(x, y, dmg, r = 6) {
+    const s = this.dun.secret;
+    if (!s || s.open) return;
+    for (const c of s.cells) {
+      const cx = c[0] * 16 + 8, cy = c[1] * 16 + 8;
+      if (Math.abs(cx - x) <= 8 + r && Math.abs(cy - y) <= 8 + r) {
+        this.secretHp -= dmg;
+        this.shake(1.5, 0.1);
+        DG.Sfx.play('hit');
+        this.fx.burst(cx, cy, 6, ['#c5ccdc', '#8d96ad', '#5c6680'], { speed: 50 });
+        if (this.secretHp <= 0) this.revealSecret('break');
+        else this.fx.text(cx, cy - 6, 'Rachada...', '#c5ccdc', { life: 0.6 });
+        return;
+      }
+    }
+  }
+
+  revealSecret(how) {
+    if (!this.dun.openSecret()) return;
+    for (const c of this.dun.secret.cells) {
+      this.fx.smoke(c[0] * 16 + 8, c[1] * 16 + 8, 8, { alpha: 0.6, maxF: 3, minF: 0 });
+      this.fx.burst(c[0] * 16 + 8, c[1] * 16 + 8, 14, ['#c5ccdc', '#8d96ad', '#5c6680'], { speed: 80 });
+    }
+    this.shake(3, 0.3);
+    DG.Sfx.play('secret');
+    this.player.stats.secrets++;
+    this.message(how === 'lever' ? 'Uma passagem secreta se abriu ao longe!' : 'Você descobriu uma passagem secreta!', '#ffe14a');
+    const r = this.dun.rooms[this.dun.secret.room];
+    r.revealed = true;
+    for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (this.dun.inBounds(x, y)) this.dun.explored[this.dun.idx(x, y)] = 1;
+    for (const c of this.dun.secret.cells) this.dun.explored[this.dun.idx(c[0], c[1])] = 1;
+  }
+
+  dropLoot(source, x, y, burst = false) {
+    const list = DG.Items.roll(source, this.floor, this.player.clsId);
+    for (const l of list) {
+      const a = DG.rand.range(0, Math.PI * 2), s = DG.rand.range(burst ? 30 : 15, burst ? 70 : 45);
+      this.objects.push(new DG.Obj.Pickup({ ...l, x, y, z: 4, vz: DG.rand.range(60, 110), vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.7 }));
+    }
+  }
+
+  canCollect(pk) {
+    const inv = this.player.inv;
+    if (pk.type === 'cons') return inv.belt[pk.id] < DG.BELT_MAX;
+    if (pk.type === 'item') return inv.freeSlots() > 0;
+    return true;
+  }
+
+  collect(pk, manual) {
+    if (pk.removed) return;
+    const p = this.player, inv = p.inv;
+    switch (pk.type) {
+      case 'gold':
+        inv.gold += pk.amount;
+        p.stats.gold += pk.amount;
+        this.fx.text(pk.x, pk.y - 10, '+' + pk.amount + ' ouro', '#ffd23f', { life: 0.7 });
+        DG.Sfx.play('coin');
+        break;
+      case 'key':
+        inv.keys++;
+        this.message('Você pegou a chave da masmorra!', '#ffe14a');
+        DG.Sfx.play('pickup');
+        break;
+      case 'cons':
+        if (!inv.addConsumable(pk.id)) {
+          if (manual) this.message('Cinto cheio!', '#ff9a9a');
+          return;
+        }
+        this.fx.text(pk.x, pk.y - 10, DG.CONSUMABLES[pk.id].name, DG.CONSUMABLES[pk.id].color, { life: 0.9 });
+        DG.Sfx.play('pickup');
+        break;
+      case 'item':
+        if (inv.addItem(pk.item) < 0) {
+          if (manual) this.message('Mochila cheia! Abra o inventário (I) para desmanchar itens.', '#ff9a9a');
+          return;
+        }
+        this.message(`${DG.RARITY[pk.item.rarity].name}: ${pk.item.name}`, DG.RARITY[pk.item.rarity].color);
+        DG.Sfx.play('pickup');
+        break;
+    }
+    pk.removed = true;
+  }
+
+  onEnemyKilled(e) {
+    const p = this.player;
+    p.stats.kills++;
+    p.gainXp(e.xp, this);
+    this.fx.text(e.x, e.y - 26 * e.scale, '+' + e.xp + ' XP', '#9be37a', { life: 0.8 });
+    this.fx.blood(e.x, e.y, e.dir, true);
+    DG.Sfx.play('enemyDeath');
+    if (this.target === e) this.targetT = Math.min(this.targetT, 1);
+    if (e.boss) {
+      p.stats.bosses++;
+      this.bossDefeated = true;
+      this.boss = null;
+      this.dropLoot('boss', e.x, e.y - 8, true);
+      this.shake(8, 1);
+      this.flashScreen('#ffffff', 0.4);
+      DG.Sfx.play('victory');
+      this.banner = { title: e.name + ' derrotado!', sub: this.floor >= DG.FINAL_FLOOR ? 'O abismo foi purificado' : 'O caminho para baixo se abriu', t: 0, dur: 3.5 };
+      for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; o.open(); }
+      for (const m of this.enemies) if (m.minion && !m.dead) m.die(this);
+      if (this.floor >= DG.FINAL_FLOOR) {
+        this.victoryT = 4;
+      } else if (this.trapdoor) this.trapdoor.reveal(this);
+      p.hp = p.maxHp;
+      p.mp = p.maxMp;
+      return;
+    }
+    if (!e.minion) this.dropLoot(e.elite ? 'elite' : 'enemy', e.x, e.y - 6);
+  }
+
+  onBossAwake(b) {
+    this.boss = b;
+    this.banner = { title: b.name, sub: b.title, t: 0, dur: 2.5, boss: true };
+    DG.Sfx.play('boss');
+    this.shake(4, 0.6);
+    this.bossDoorPending = true;
+  }
+
+  onLevelUp() {
+    const p = this.player;
+    this.fx.text(p.x, p.y - 34, 'Nível ' + p.level + '!', '#ffe14a', { big: true, life: 1.6, vy: -16 });
+    this.message(`Subiu para o nível ${p.level}! Vida e mana restauradas.`, '#ffe14a');
+    this.fx.burst(p.x, p.y - 8, 30, ['#ffe14a', '#fff6b0', '#9be37a'], { speed: 70, vz: 120 });
+    DG.Sfx.play('levelup');
+  }
+
+  onPlayerDeath() {
+    this.state = 'dead';
+    this.screens.open('dead');
+  }
+
+  respawn() {
+    const p = this.player;
+    p.lives--;
+    const lost = Math.floor(p.inv.gold * 0.3);
+    p.inv.gold -= lost;
+    p.state = 'normal';
+    p.hp = p.maxHp;
+    p.mp = p.maxMp;
+    p.x = this.startPos.x;
+    p.y = this.startPos.y;
+    p.invuln = 2.5;
+    p.kx = p.ky = 0;
+    p.deathHandled = false;
+    this.projectiles = [];
+    this.hazards = [];
+    // inimigos voltam a patrulhar; o chefe se recupera
+    this.enemies = this.enemies.filter((e) => !e.minion);
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      e.alerted = false;
+      e.state = e.boss ? 'dormant' : 'idle';
+      if (e.boss) {
+        e.hp = e.maxHp;
+        e.phase = 1;
+        e.action = null;
+        e.telegraph = null;
+        e.x = e.spawn.x;
+        e.y = e.spawn.y;
+      }
+    }
+    this.boss = null;
+    this.bossDoorPending = false;
+    for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; o.open(); }
+    this.snapCamera();
+    this.state = 'playing';
+    this.message(lost > 0 ? `Você renasceu e perdeu ${lost} de ouro.` : 'Você renasceu.', '#ff9a9a');
+  }
+
+  descend() {
+    if (this.state !== 'playing') return;
+    DG.Sfx.play('stairs');
+    this.player.recalc();
+    this.goToFloor(this.floor + 1);
+  }
+
+  // ------------------------------------------------------------------ ciclo
+  update(dt) {
+    this.realTime += dt;
+    const I = DG.Input;
+    this.uiBlocksMouse = false;
+    if (this.state === 'loading') return;
+    if (this.state === 'transition') {
+      this.transT += dt;
+      if (this.transT > 2.2 || (this.transT > 0.6 && (I.anyKeyPressed() || I.mouse.clicked))) {
+        this.state = 'playing';
+        this.banner = { title: 'Andar ' + this.floor, sub: DG.FLOOR_NAMES[this.floor], t: 0, dur: 2.5 };
+        I.endFrame();
+      }
+      return;
+    }
+    if (this.state !== 'playing') {
+      this.screens.update(dt);
+      if (this.state === 'title' && this.dun) this.updateTitleCamera(dt);
+      if (this.state === 'dead') this.updateWorld(dt * 0.3, false);
+      return;
+    }
+    // atalhos de interface
+    if (I.isPressed('pause')) { this.screens.open('pause'); return; }
+    if (I.isPressed('inventory')) { this.screens.open('inventory'); return; }
+    if (I.isPressed('map')) { this.screens.open('map'); return; }
+    // clique sobre a barra de habilidades não ataca
+    const m = this.mouseUI();
+    if (this.hudRects) for (const r of this.hudRects) if (DG.UI.inRect(m.x, m.y, r.x, r.y, r.w, r.h)) this.uiBlocksMouse = true;
+    this.updateWorld(dt, true);
+    if (this.victoryT !== undefined && this.victoryT !== null) {
+      this.victoryT -= dt;
+      if (this.victoryT <= 0) {
+        this.victoryT = null;
+        this.clearSave();
+        this.screens.open('victory');
+      }
+    }
+  }
+
+  updateWorld(dt, active) {
+    this.time += dt;
+    const p = this.player;
+    this.lights.length = 0;
+    this.solids.length = 0;
+    for (const o of this.objects) if (o.solidBox && !o.removed) this.solids.push(o);
+
+    if (active) {
+      this.dun.updateFlow(p.x, p.y - 3, dt);
+      p.update(dt, this);
+    } else if (p) p.update(dt, this);
+
+    for (const e of this.enemies) {
+      if (DG.dist(e.x, e.y, p.x, p.y) > 420 && !e.alerted && !e.dead) continue; // inimigos distantes dormem
+      e.update(dt, this);
+    }
+    this.separateEnemies();
+    this.enemies = this.enemies.filter((e) => !e.remove);
+
+    for (const o of this.objects) if (o.update) o.update(dt, this);
+    this.objects = this.objects.filter((o) => !o.removed);
+
+    for (const pr of this.projectiles) pr.update(dt, this);
+    this.projectiles = this.projectiles.filter((pr) => !pr.dead);
+
+    for (const h of this.hazards) this.updateHazard(h, dt);
+    this.hazards = this.hazards.filter((h) => !h.done);
+
+    for (const l of this.timedLights) l.life -= dt;
+    this.timedLights = this.timedLights.filter((l) => l.life > 0);
+
+    this.fx.update(dt);
+    if (active) {
+      this.dun.explore(p.x, p.y - 4, 6);
+      this.updateInteract();
+      this.updateBossDoor();
+    }
+    for (const msg of this.messages) msg.t += dt;
+    this.messages = this.messages.filter((msg) => msg.t < 5);
+    if (this.banner) {
+      this.banner.t += dt;
+      if (this.banner.t > this.banner.dur) this.banner = null;
+    }
+    if (this.targetT > 0) this.targetT -= dt;
+    if (this.shakeT > 0) this.shakeT -= dt;
+    if (this.flashT > 0) this.flashT -= dt;
+    this.followCamera(dt);
+  }
+
+  separateEnemies() {
+    const E = this.enemies;
+    for (let i = 0; i < E.length; i++) {
+      const a = E[i];
+      if (a.dead) continue;
+      for (let j = i + 1; j < E.length; j++) {
+        const b = E[j];
+        if (b.dead) continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const min = a.radius + b.radius - 2;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < min * min && d2 > 0.01) {
+          const d = Math.sqrt(d2), push = (min - d) * 0.5;
+          const nx = dx / d, ny = dy / d;
+          const wa = a.boss ? 0.1 : 1, wb = b.boss ? 0.1 : 1;
+          a.moveBy(this, -nx * push * wa, -ny * push * wa);
+          b.moveBy(this, nx * push * wb, ny * push * wb);
+        }
+      }
+    }
+  }
+
+  updateHazard(h, dt) {
+    if (h.delay > 0) { h.delay -= dt; return; }
+    if (h.type === 'ring') {
+      h.r += h.speed * dt;
+      const p = this.player;
+      const d = DG.dist(h.x, h.y, p.x, p.y - 3) ;
+      if (!h.hit && p.alive && Math.abs(d - h.r) < 7) {
+        h.hit = true;
+        const n = DG.norm(p.x - h.x, p.y - h.y);
+        DG.Combat.hitPlayer(this, h.dmg, { kx: n.x * 180, ky: n.y * 180, source: h.owner });
+      }
+      if (DG.rand.chance(0.6)) {
+        const a = DG.rand.range(0, Math.PI * 2);
+        this.fx.smoke(h.x + Math.cos(a) * h.r, h.y + Math.sin(a) * h.r * 0.75, 1, { alpha: 0.35, minF: 1, maxF: 2, life: 0.4 });
+      }
+      if (h.r >= h.maxR) h.done = true;
+    }
+  }
+
+  updateBossDoor() {
+    if (!this.bossDoorPending || !this.boss) return;
+    for (const o of this.objects) {
+      if (!(o instanceof DG.Obj.Door) || !o.bossDoor) continue;
+      if (o.occupied(this)) return;
+      o.bossLock = true;
+      o.close();
+      this.message('A porta se fechou atrás de você!', '#ff9a9a');
+    }
+    this.bossDoorPending = false;
+  }
+
+  updateInteract() {
+    const p = this.player;
+    let best = null, bd = 1e9;
+    for (const o of this.objects) {
+      if (!o.interactRange || o.removed) continue;
+      const r = o.interactRange();
+      if (!r || !o.prompt) continue;
+      const d = DG.dist(p.x, p.y - 4, o.x, o.y - 4);
+      if (d < r && d < bd) { bd = d; best = o; }
+    }
+    this.interactTarget = best;
+    if (best && DG.Input.isPressed('interact')) best.interact(this);
+  }
+
+  snapCamera() {
+    const p = this.player;
+    this.cam.x = p.x - this.viewW / 2;
+    this.cam.y = p.y - 10 - this.viewH / 2;
+    this.clampCamera();
+    this.camOff = null;
+  }
+
+  /**
+   * Câmera em pixels inteiros presa ao pixel do herói.
+   * Antes, câmera (suavizada) e herói eram arredondados separadamente: a cada poucos quadros o mapa
+   * andava 1 pixel a mais ou a menos que o herói, e a tela "tremia". Agora a distância herói-câmera
+   * é arredondada (com histerese) e a câmera anda exatamente junto com o pixel do herói.
+   */
+  pixelCamera() {
+    const p = this.player;
+    if (!p || !this.dun || this.state === 'title') return { x: Math.round(this.cam.x), y: Math.round(this.cam.y) };
+    const ox = p.x - this.cam.x, oy = p.y - this.cam.y;
+    if (!this.camOff) this.camOff = { x: Math.round(ox), y: Math.round(oy) };
+    if (Math.abs(ox - this.camOff.x) > 0.75) this.camOff.x = Math.round(ox);
+    if (Math.abs(oy - this.camOff.y) > 0.75) this.camOff.y = Math.round(oy);
+    const mw = this.dun.W * 16, mh = this.dun.H * 16;
+    const x = mw <= this.viewW ? Math.round((mw - this.viewW) / 2) : DG.clamp(Math.round(p.x) - this.camOff.x, 0, mw - this.viewW);
+    const y = mh <= this.viewH ? Math.round((mh - this.viewH) / 2) : DG.clamp(Math.round(p.y) - this.camOff.y, 0, mh - this.viewH);
+    return { x, y };
+  }
+  followCamera(dt) {
+    const p = this.player;
+    if (!p) return;
+    const m = this.boss ? 0.5 : 0;
+    let tx = p.x - this.viewW / 2, ty = p.y - 10 - this.viewH / 2;
+    if (this.boss) { tx = DG.lerp(tx, this.boss.x - this.viewW / 2, 0.25 * m); ty = DG.lerp(ty, this.boss.y - this.viewH / 2, 0.25 * m); }
+    const k = 1 - Math.pow(0.0008, dt);
+    this.cam.x += (tx - this.cam.x) * k;
+    this.cam.y += (ty - this.cam.y) * k;
+    this.clampCamera();
+  }
+  clampCamera() {
+    const mw = this.dun.W * 16, mh = this.dun.H * 16;
+    this.cam.x = mw <= this.viewW ? (mw - this.viewW) / 2 : DG.clamp(this.cam.x, 0, mw - this.viewW);
+    this.cam.y = mh <= this.viewH ? (mh - this.viewH) / 2 : DG.clamp(this.cam.y, 0, mh - this.viewH);
+  }
+
+  /** Fundo da tela inicial: uma masmorra gerada, vista em panorâmica lenta. */
+  setupTitleBackdrop() {
+    const seed = (Math.random() * 1e9) | 0;
+    const data = DG.Generator.generate(4, seed);
+    this.dun = new DG.Dungeon(data);
+    const spawns = DG.Populate.run(this.dun, 4, new DG.RNG(seed));
+    this.objects = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.hazards = [];
+    this.timedLights = [];
+    this.messages = [];
+    this.fx.clear();
+    this.boss = null;
+    this.bossEntity = null;
+    this.banner = null;
+    this.target = null;
+    this.victoryT = null;
+    this.bossDoorPending = false;
+    this.shakeT = this.flashT = 0;
+    this.buildObjects(spawns.objects.filter((o) => o.kind !== 'arrowTrap'));
+    for (const d of this.dun.doors) this.objects.push(new DG.Obj.Door(d, this));
+    for (const e of spawns.enemies.slice(0, 18)) this.enemies.push(new DG.Enemy(e.type, e.x, e.y, 4, e.elite));
+    this.player = null;
+    this.dun.render();
+    this.dun.explored.fill(1);
+    this.titleRoute = this.dun.rooms.map((r) => ({ x: (r.cx + 1) * 16, y: (r.cy + 1) * 16 }));
+    this.titleIdx = 0;
+    this.cam.x = this.titleRoute[0].x - this.viewW / 2;
+    this.cam.y = this.titleRoute[0].y - this.viewH / 2;
+    this.darkness = 0.7;
+  }
+  updateTitleCamera(dt) {
+    this.time += dt;
+    this.lights.length = 0;
+    for (const o of this.objects) if (o.update && !(o instanceof DG.Obj.Pickup) && !(o instanceof DG.Obj.Door) && !(o instanceof DG.Obj.Spikes) && !(o instanceof DG.Obj.FireTrap) && !(o instanceof DG.Obj.Trapdoor)) o.update(dt, this);
+    for (const e of this.enemies) { e.animT += dt; e.play('Idle', 5); }
+    this.fx.update(dt);
+    const t = this.titleRoute[this.titleIdx % this.titleRoute.length];
+    const tx = t.x - this.viewW / 2, ty = t.y - this.viewH / 2;
+    const d = DG.dist(this.cam.x, this.cam.y, tx, ty);
+    if (d < 4) this.titleIdx++;
+    else {
+      const n = DG.norm(tx - this.cam.x, ty - this.cam.y);
+      this.cam.x += n.x * 22 * dt;
+      this.cam.y += n.y * 22 * dt;
+    }
+    this.lights.push({ x: this.cam.x + this.viewW / 2, y: this.cam.y + this.viewH / 2, r: 150, color: 'w' });
+  }
+
+  // ------------------------------------------------------------------ desenho
+  render() {
+    const ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#07060b';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.state === 'loading') {
+      ctx.setTransform(this.U, 0, 0, this.U, 0, 0);
+      this.screens.drawLoading(ctx);
+      return;
+    }
+    if (this.dun && this.state !== 'transition' && this.state !== 'classSelect') {
+      this.renderWorld();
+      ctx.drawImage(this.view, 0, 0, this.viewW * this.S, this.viewH * this.S);
+    }
+    ctx.setTransform(this.U, 0, 0, this.U, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    if (this.player && ['playing', 'pause', 'inventory', 'map', 'dead'].includes(this.state)) DG.HUD.draw(ctx, this);
+    if (this.flashT > 0) {
+      ctx.globalAlpha = Math.max(0, this.flashT / this.flashT0) * 0.35;
+      ctx.fillStyle = this.flashColor;
+      ctx.fillRect(0, 0, this.uiW, this.uiH);
+      ctx.globalAlpha = 1;
+    }
+    this.screens.draw(ctx);
+  }
+
+  renderWorld() {
+    const v = this.vctx, W = this.viewW, H = this.viewH;
+    v.setTransform(1, 0, 0, 1, 0, 0);
+    v.fillStyle = '#0b0912';
+    v.fillRect(0, 0, W, H);
+    let sx = 0, sy = 0;
+    if (this.shakeT > 0) {
+      sx = Math.round(DG.rand.range(-1, 1) * this.shakeMag);
+      sy = Math.round(DG.rand.range(-1, 1) * this.shakeMag);
+    } else this.shakeMag = 0;
+    const pc = this.pixelCamera();
+    this.camPix = pc;
+    const cx = pc.x, cy = pc.y;
+    v.translate(-cx + sx, -cy + sy);
+    // mapa (só a parte visível)
+    const mc = this.dun.render();
+    const x0 = Math.max(0, cx - 2), y0 = Math.max(0, cy - 2);
+    const w = Math.min(mc.width - x0, W + 4), h = Math.min(mc.height - y0, H + 4);
+    if (w > 0 && h > 0) v.drawImage(mc, x0, y0, w, h, x0, y0, w, h);
+
+    const inView = (x, y, m = 48) => x > cx - m && x < cx + W + m && y > cy - m && y < cy + H + m;
+    this.fx.drawDecals(v);
+    const sorted = [];
+    for (const o of this.objects) {
+      if (!inView(o.x, o.y)) continue;
+      if (o.layer === 'floor') o.draw(v, this);
+    }
+    for (const o of this.objects) if (o.layer === 'wall' && inView(o.x, o.y)) o.draw(v, this);
+    for (const h of this.hazards) this.drawHazard(v, h);
+    for (const o of this.objects) if (o.layer === 'sort' && inView(o.x, o.y)) sorted.push(o);
+    for (const e of this.enemies) if (inView(e.x, e.y)) sorted.push(e);
+    if (this.player) sorted.push(this.player);
+    for (const p of this.projectiles) if (inView(p.x, p.y)) sorted.push(p);
+    sorted.sort((a, b) => (a.sortY ?? a.y) - (b.sortY ?? b.y));
+    for (const s of sorted) s.draw(v, this);
+    this.fx.draw(v);
+
+    // iluminação
+    this.renderLighting(cx - sx, cy - sy);
+    v.setTransform(1, 0, 0, 1, 0, 0);
+    v.drawImage(this.dark, 0, 0);
+    v.translate(-cx + sx, -cy + sy);
+    // sobreposições de mundo (acima da escuridão)
+    for (const e of this.enemies) {
+      if (e.dead || e.boss || !inView(e.x, e.y)) continue;
+      if (e.hp < e.maxHp || e.elite || e === this.target) {
+        const bw = e.elite ? 18 : 14, bx = Math.round(e.x - bw / 2), by = Math.round(e.y - 25 * e.scale);
+        v.fillStyle = '#1a1424';
+        v.fillRect(bx - 1, by - 1, bw + 2, 4);
+        v.fillStyle = '#5a1a22';
+        v.fillRect(bx, by, bw, 2);
+        v.fillStyle = e.elite ? '#ff8a3a' : '#e8434b';
+        v.fillRect(bx, by, Math.round(bw * (e.hp / e.maxHp)), 2);
+      }
+    }
+    v.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  drawHazard(v, h) {
+    if (h.delay > 0) return;
+    v.globalAlpha = 0.65 * (1 - h.r / h.maxR) + 0.2;
+    v.strokeStyle = h.color;
+    v.lineWidth = 3;
+    v.beginPath();
+    v.ellipse(h.x, h.y, h.r, h.r * 0.75, 0, 0, Math.PI * 2);
+    v.stroke();
+    v.lineWidth = 1;
+    v.globalAlpha = 1;
+  }
+
+  renderLighting(cx, cy) {
+    const d = this.dctx;
+    const W = this.viewW, H = this.viewH;
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, W, H);
+    d.fillStyle = `rgba(6,4,14,${this.darkness})`;
+    d.fillRect(0, 0, W, H);
+    d.globalCompositeOperation = 'destination-out';
+    const hole = (x, y, r, strength = 1) => {
+      const px = x - cx, py = y - cy;
+      if (px < -r || py < -r || px > W + r || py > H + r) return;
+      const g = d.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(0,0,0,${strength})`);
+      g.addColorStop(0.55, `rgba(0,0,0,${strength * 0.6})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g;
+      d.fillRect(px - r, py - r, r * 2, r * 2);
+    };
+    if (this.player) hole(this.player.x, this.player.y - 8, 96 + Math.sin(this.time * 3) * 2, 1);
+    for (const l of this.lights) hole(l.x, l.y, l.r, 0.85);
+    for (const l of this.timedLights) hole(l.x, l.y, l.r * (l.life / l.life0), 0.9);
+    for (const p of this.projectiles) if (p.kind !== 'arrow') hole(p.x, p.y - p.z, 22 * p.scale, 0.7);
+    if (this.boss) hole(this.boss.x, this.boss.y - 12, 60, 0.6);
+    // brilho quente das fontes de luz
+    d.globalCompositeOperation = 'source-over';
+    for (const l of this.lights) {
+      if (l.color === 'w') continue;
+      const px = l.x - cx, py = l.y - cy, r = l.r * 0.45;
+      if (px < -r || py < -r || px > W + r || py > H + r) continue;
+      const g = d.createRadialGradient(px, py, 0, px, py, r);
+      const c = l.color === 'b' ? '120,160,255' : l.color === 'g' ? '120,255,120' : '255,150,50';
+      g.addColorStop(0, `rgba(${c},0.12)`);
+      g.addColorStop(1, `rgba(${c},0)`);
+      d.fillStyle = g;
+      d.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+  }
+};

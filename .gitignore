@@ -1,0 +1,11 @@
+# Arquivos do pacote Craftpix que o jogo não usa
+__MACOSX/
+5Tiled_files/
+**/PSD/
+*.psd
+COUPON.*
+*.url
+.DS_Store
+
+# Configurações locais
+.claude/settings.local.json
