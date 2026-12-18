@@ -57,6 +57,7 @@ DG.Game = class {
     this.canvas.style.width = W / dpr + 'px';
     this.canvas.style.height = H / dpr + 'px';
     this.S = Math.max(2, Math.floor(Math.min(W / 420, H / 240)));
+    if (DG.Input.touchMode) this.S *= 2; // no celular o mundo (herói, monstros, mapa) aparece com o dobro do tamanho
     // interface: escala inteira que caiba ao menos 420x290 (os painéis maiores); no toque, a maior que couber
     // no toque a escala não precisa ser inteira (telas densas): interface ~1,5x maior, cabendo 400x250
     const fitU = Math.max(1, Math.floor(Math.min(W / 420, H / 290)));
