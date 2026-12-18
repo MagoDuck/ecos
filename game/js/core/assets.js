@@ -102,18 +102,25 @@ DG.Assets = {
       (p) =>
         new Promise((resolve) => {
           const im = new Image();
+          const url = encodeURI(DG.ASSET_ROOT + p);
+          let tries = 0;
           im.onload = () => {
             this.loaded++;
             step();
             resolve();
           };
           im.onerror = () => {
+            // hospedagens como o GitHub Pages às vezes respondem 503 de passagem: tenta de novo
+            if (++tries <= 3) {
+              setTimeout(() => (im.src = url + (url.includes('?') ? '&' : '?') + 'r=' + tries), 400 * tries);
+              return;
+            }
             this.failed.push(p);
             this.loaded++;
             step();
             resolve();
           };
-          im.src = encodeURI(DG.ASSET_ROOT + p);
+          im.src = url;
           this.images[p] = im;
         })
     );

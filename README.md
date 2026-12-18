@@ -5,6 +5,10 @@ Tem 3 classes, 9 andares gerados proceduralmente, 3 chefes, loot com raridades, 
 
 ## Como jogar
 
+**Jogar online:** https://johngabrielcoelho-dot.github.io/dungeousn/ (funciona no computador e no celular)
+
+Para rodar localmente:
+
 ```
 node game/tools/server.js
 ```
