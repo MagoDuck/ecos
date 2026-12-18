@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game');
   DG.Input.init(canvas);
   const game = (DG.game = new DG.Game(canvas));
+  DG.Touch.init(canvas, game);
   const boot = document.getElementById('boot');
   if (boot) boot.remove();
 

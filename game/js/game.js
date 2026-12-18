@@ -53,7 +53,9 @@ DG.Game = class {
     this.canvas.style.width = W / dpr + 'px';
     this.canvas.style.height = H / dpr + 'px';
     this.S = Math.max(2, Math.floor(Math.min(W / 420, H / 240)));
-    this.U = Math.max(2, Math.round(this.S * 0.6));
+    // interface: escala inteira que caiba ao menos 420x290 (os painéis maiores); no toque, a maior que couber
+    const fitU = Math.max(1, Math.floor(Math.min(W / 420, H / 290)));
+    this.U = DG.Input.touchMode ? fitU : Math.min(fitU, Math.max(2, Math.round(this.S * 0.6)));
     this.viewW = Math.ceil(W / this.S);
     this.viewH = Math.ceil(H / this.S);
     this.dark.width = this.viewW + 2;
@@ -565,8 +567,8 @@ DG.Game = class {
       if (this.state === 'dead') this.updateWorld(dt * 0.3, false);
       return;
     }
-    // atalhos de interface
-    if (I.isPressed('pause')) { this.screens.open('pause'); return; }
+    // atalhos de interface (no toque, girar o aparelho para retrato pausa o jogo)
+    if (I.isPressed('pause') || (I.touchMode && this.canvas.height > this.canvas.width)) { this.screens.open('pause'); return; }
     if (I.isPressed('inventory')) { this.screens.open('inventory'); return; }
     if (I.isPressed('map')) { this.screens.open('map'); return; }
     // clique sobre a barra de habilidades não ataca
@@ -822,6 +824,8 @@ DG.Game = class {
       ctx.globalAlpha = 1;
     }
     this.screens.draw(ctx);
+    DG.Touch.draw(ctx, this);
+    DG.Touch.drawRotate(ctx, this);
   }
 
   /**

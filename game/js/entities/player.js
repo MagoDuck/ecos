@@ -72,6 +72,20 @@ DG.Player = class extends DG.Actor {
       const n = DG.norm(m.x - this.cx, m.y - this.cy);
       if (n.x || n.y) return n;
     }
+    // no toque não há cursor: mira automática no inimigo visível mais próximo
+    if (DG.Input.touchMode) {
+      let best = null, bd = 150;
+      for (const e of game.enemies) {
+        if (e.dead || (e.boss && e.state === 'dormant')) continue;
+        const d = DG.dist(this.cx, this.cy, e.cx, e.cy);
+        if (d < bd && game.dun.los(this.cx, this.cy, e.cx, e.cy)) { bd = d; best = e; }
+      }
+      if (best) {
+        const n = DG.norm(best.cx - this.cx, best.cy - this.cy);
+        this.setFacing(n.x, n.y);
+        return n;
+      }
+    }
     return this.face;
   }
 
@@ -102,6 +116,10 @@ DG.Player = class extends DG.Actor {
     if (I.isDown('right')) mx += 1;
     if (I.isDown('up')) my -= 1;
     if (I.isDown('down')) my += 1;
+    if (I.stick) {
+      mx += I.stick.x;
+      my += I.stick.y;
+    }
     const mv = DG.norm(mx, my);
     const moving = mv.x || mv.y;
 

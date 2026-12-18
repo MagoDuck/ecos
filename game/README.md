@@ -19,17 +19,22 @@ então a pasta `game/` precisa ficar dentro de `dungeons/`.
 
 ## Controles
 
-| Ação | Teclado | Mouse |
-|---|---|---|
-| Mover (8 direções) | WASD / setas | — |
-| Ataque básico | J | botão esquerdo (mira no cursor) |
-| Habilidade 1 / 2 | K ou Q / L ou R | — |
-| Esquiva | Espaço / Shift | — |
-| Interagir (baú, porta, alavanca, alçapão) | E / F | — |
-| Poções e itens do cinto | 1 2 3 4 | clique no cinto |
-| Inventário | I / Tab | clique duplo ou botão direito equipa |
-| Mapa | M | — |
-| Pausa | Esc / P | — |
+| Ação | Teclado | Mouse | Toque (celular/tablet) |
+|---|---|---|---|
+| Mover | WASD / setas | — | joystick: encoste o polegar no lado esquerdo da tela e arraste |
+| Ataque básico | J | botão esquerdo (mira no cursor) | botão grande à direita (segure para atacar sem parar) |
+| Habilidade 1 / 2 | K ou Q / L ou R | — | os dois botões ao lado do ataque |
+| Esquiva | Espaço / Shift | — | botão da bota |
+| Interagir (baú, porta, alavanca, alçapão) | E / F | — | botão ✓, aparece perto de algo usável |
+| Poções e itens do cinto | 1 2 3 4 | clique no cinto | toque no cinto |
+| Inventário | I / Tab | clique duplo ou botão direito equipa | botão do baú; toque no item e use Equipar/Desmanchar |
+| Mapa | M | — | botão do mapa |
+| Pausa | Esc / P | — | botão de pausa |
+| Tela cheia | F11 | — | botão de tela cheia |
+
+No toque, ataques e habilidades miram sozinhos no inimigo visível mais próximo. Os controles de toque aparecem
+no primeiro toque na tela e somem ao usar o mouse ou o teclado. O jogo é feito para a tela deitada: com o
+aparelho em pé, ele pausa e pede para girar.
 
 ## Conteúdo
 
@@ -61,7 +66,7 @@ game/
   js/world/     generator (mapa), tiles (autotile das paredes), dungeon (colisão, LOS, pathing),
                 populate (salas, objetos, inimigos), objects (baús, portas, armadilhas...)
   js/entities/  actor, classes, player, enemies, bosses, projectiles
-  js/ui/        widgets (painéis/barras/botões do pacote GUI), hud, screens (menus)
+  js/ui/        widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), touch (joystick e botões de toque)
   js/game.js    estado do jogo, loop de atualização e renderização
   tools/        server.js, test_generator.js (valida 1800 mapas), viewer/catalog (inspeção de assets)
 ```

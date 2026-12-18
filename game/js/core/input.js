@@ -1,24 +1,28 @@
 'use strict';
-/* Teclado e mouse. "pressed" vale apenas no quadro em que a tecla foi apertada. */
+/* Teclado, mouse e toque. "pressed" vale apenas no quadro em que a tecla foi apertada.
+ * Os botões de toque (js/ui/touch.js) usam teclas virtuais Touch*; o joystick preenche "stick". */
 DG.Input = {
   down: Object.create(null),
   pressed: Object.create(null),
   mouse: { x: 0, y: 0, down: false, rdown: false, clicked: false, rclicked: false, wheel: 0, active: false },
   canvas: null,
+  touchMode: false,
+  stick: null,
+  mouseAway: false,
 
   BIND: {
     up: ['KeyW', 'ArrowUp'],
     down: ['KeyS', 'ArrowDown'],
     left: ['KeyA', 'ArrowLeft'],
     right: ['KeyD', 'ArrowRight'],
-    attack: ['KeyJ'],
-    skill1: ['KeyK', 'KeyQ'],
-    skill2: ['KeyL', 'KeyR'],
-    dash: ['Space', 'ShiftLeft', 'ShiftRight'],
-    interact: ['KeyE', 'KeyF'],
-    inventory: ['KeyI', 'Tab'],
-    map: ['KeyM'],
-    pause: ['Escape', 'KeyP'],
+    attack: ['KeyJ', 'TouchAttack'],
+    skill1: ['KeyK', 'KeyQ', 'TouchSkill1'],
+    skill2: ['KeyL', 'KeyR', 'TouchSkill2'],
+    dash: ['Space', 'ShiftLeft', 'ShiftRight', 'TouchDash'],
+    interact: ['KeyE', 'KeyF', 'TouchInteract'],
+    inventory: ['KeyI', 'Tab', 'TouchInv'],
+    map: ['KeyM', 'TouchMap'],
+    pause: ['Escape', 'KeyP', 'TouchPause'],
     confirm: ['Enter', 'NumpadEnter', 'Space'],
     back: ['Escape', 'Backspace'],
     pot1: ['Digit1', 'Numpad1'],
@@ -85,7 +89,7 @@ DG.Input = {
     return this.BIND[action].some((c) => this.pressed[c]);
   },
   anyKeyPressed() {
-    for (const k in this.pressed) if (this.pressed[k]) return true;
+    for (const k in this.pressed) if (this.pressed[k] && !k.startsWith('Touch')) return true;
     return false;
   },
   consume(action) {
@@ -96,5 +100,9 @@ DG.Input = {
     for (const k in this.pressed) this.pressed[k] = false;
     this.mouse.clicked = this.mouse.rclicked = false;
     this.mouse.wheel = 0;
+    if (this.mouseAway) {
+      this.mouseAway = false;
+      this.mouse.x = this.mouse.y = -9999;
+    }
   },
 };

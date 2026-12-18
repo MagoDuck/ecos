@@ -170,7 +170,7 @@ DG.Screens = class {
     this.logo(ctx, g.uiW / 2, Math.round(g.uiH * 0.12), scale);
     U.text(ctx, 'Um dungeon crawler de fantasia', g.uiW / 2, Math.round(g.uiH * 0.12) + 64 * scale + 6, { align: 'center', color: '#c9b8a8' });
     this.drawMenu(ctx);
-    U.text(ctx, 'Setas/WASD + Enter ou mouse', g.uiW / 2, g.uiH - 14, { align: 'center', color: '#8d8a9a' });
+    U.text(ctx, DG.Input.touchMode ? 'Toque para escolher' : 'Setas/WASD + Enter ou mouse', g.uiW / 2, g.uiH - 14, { align: 'center', color: '#8d8a9a' });
     U.text(ctx, 'v' + DG.VERSION, g.uiW - 4, g.uiH - 14, { align: 'right', color: '#5c586a' });
   }
 
@@ -214,7 +214,7 @@ DG.Screens = class {
         row('Crítico', b.crit + '%', DG.ICON.star, 3);
       }
     });
-    U.text(ctx, '< > para escolher, Enter para começar, Esc para voltar', g.uiW / 2, g.uiH - 16, { align: 'center', color: '#8d8a9a' });
+    U.text(ctx, DG.Input.touchMode ? 'Toque em um herói para começar' : '< > para escolher, Enter para começar, Esc para voltar', g.uiW / 2, g.uiH - 16, { align: 'center', color: '#8d8a9a' });
   }
 
   drawControls(ctx) {
@@ -505,6 +505,7 @@ DG.Screens = class {
       U.button(ctx, b.x, b.y, b.w, b.h, b.label, { hover: U.inRect(m.x, m.y, b.x, b.y, b.w, b.h), color: b.id === 'salvage' ? 'red' : b.id === 'equip' ? 'green' : 'slate' });
       ctx.globalAlpha = 1;
     }
-    U.text(ctx, 'Enter/clique duplo: equipar  X: desmanchar', L.x + L.w / 2, L.y + L.h - 6 + 10 > g.uiH ? L.y + L.h - 40 : L.y + L.h + 2, { align: 'center', color: '#8d8a9a' });
+    // dica abaixo do painel, só se couber na tela
+    if (L.y + L.h + 12 <= g.uiH) U.text(ctx, DG.Input.touchMode ? 'Toque em um item e use os botões abaixo' : 'Enter/clique duplo: equipar  X: desmanchar', L.x + L.w / 2, L.y + L.h + 2, { align: 'center', color: '#8d8a9a' });
   }
 };
