@@ -228,7 +228,7 @@ DG.HUD = {
       else if (o instanceof DG.Obj.Trapdoor && !o.hidden) mark(o.x, o.y - 8, '#7fb2ff', sz + 1);
       else if (o instanceof DG.Obj.Pickup && o.type === 'key') mark(o.x, o.y, '#ffe14a', sz + 1);
     }
-    for (const e of g.enemies) if (!e.dead && (e.alerted || e.boss)) mark(e.x, e.y, e.boss ? '#ff3030' : '#e8434b', e.boss ? sz + 2 : sz);
+    for (const e of g.enemies) if (!e.dead && e.seen) mark(e.x, e.y, e.boss ? '#ff3030' : '#e8434b', e.boss ? sz + 2 : sz);
     if (Math.floor(g.realTime * 3) % 2 === 0 || full) mark(p.x, p.y, '#ffffff', sz + 1);
     ctx.restore();
   },

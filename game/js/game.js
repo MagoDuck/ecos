@@ -15,6 +15,10 @@ DG.Game = class {
     this.ctx = canvas.getContext('2d');
     this.dark = document.createElement('canvas');
     this.dctx = this.dark.getContext('2d');
+    // campo de visão: o que fica fora dele é escurecido (lembrança) ou preto (nunca visto)
+    this.fog = document.createElement('canvas');
+    this.fctx = this.fog.getContext('2d');
+    this.vision = new DG.Vision();
     this.state = 'loading';
     this.loadProgress = 0;
     this.fx = new DG.Particles();
@@ -60,6 +64,8 @@ DG.Game = class {
     this.viewH = Math.ceil(H / this.S);
     this.dark.width = this.viewW + 2;
     this.dark.height = this.viewH + 2;
+    this.fog.width = this.dark.width;
+    this.fog.height = this.dark.height;
     DG.PX = this.S;
     this.uiW = W / this.U;
     this.uiH = H / this.U;
@@ -150,6 +156,7 @@ DG.Game = class {
     this.messages = [];
     this.banner = null;
     this.interactTarget = null;
+    this.vision = new DG.Vision();
     this.secretHp = 4;
     this.buildObjects(spawns.objects);
     for (const d of this.dun.doors) this.objects.push(new DG.Obj.Door(d, this));
@@ -618,7 +625,8 @@ DG.Game = class {
 
     this.fx.update(dt);
     if (active) {
-      this.dun.explore(p.x, p.y - 4, 6);
+      this.updateVision();
+      this.dun.explore(p.x, p.y - 4, 1);
       this.updateInteract();
       this.updateBossDoor();
     }
@@ -866,9 +874,10 @@ DG.Game = class {
     for (const o of this.objects) if (o.layer === 'wall' && inView(o.x, o.y)) o.draw(v, this);
     for (const h of this.hazards) this.drawHazard(v, h);
     for (const o of this.objects) if (o.layer === 'sort' && inView(o.x, o.y)) sorted.push(o);
-    for (const e of this.enemies) if (inView(e.x, e.y)) sorted.push(e);
+    const fov = this.fovActive();
+    for (const e of this.enemies) if (inView(e.x, e.y) && (!fov || this.vision.seesActor(e))) sorted.push(e);
     if (this.player) sorted.push(this.player);
-    for (const p of this.projectiles) if (inView(p.x, p.y)) sorted.push(p);
+    for (const p of this.projectiles) if (inView(p.x, p.y) && (!fov || this.vision.sees(p.x, p.y - (p.z || 0)))) sorted.push(p);
     sorted.sort((a, b) => (a.sortY ?? a.y) - (b.sortY ?? b.y));
     for (const s of sorted) s.draw(v, this);
     this.fx.draw(v);
@@ -882,7 +891,7 @@ DG.Game = class {
     worldT();
     // sobreposições de mundo (acima da escuridão)
     for (const e of this.enemies) {
-      if (e.dead || e.boss || !inView(e.x, e.y)) continue;
+      if (e.dead || e.boss || !inView(e.x, e.y) || (fov && !this.vision.seesActor(e))) continue;
       if (e.hp < e.maxHp || e.elite || e === this.target) {
         const bw = e.elite ? 18 : 14, bx = DG.snap(e.x - bw / 2), by = DG.snap(e.y - 25 * e.scale);
         v.fillStyle = '#1a1424';
@@ -944,5 +953,63 @@ DG.Game = class {
       d.fillStyle = g;
       d.fillRect(px - r, py - r, r * 2, r * 2);
     }
+    if (this.fovActive()) this.renderFog(cx, cy);
+  }
+
+  /** Campo de visão ligado (há herói num andar e a visão já foi calculada)? */
+  fovActive() {
+    return !!(this.player && this.dun && this.state !== 'title' && this.vision.ang.length >= 3);
+  }
+
+  /** Calcula o que o herói enxerga, marca como explorado e anota quais inimigos estão à vista. */
+  updateVision() {
+    const p = this.player, dun = this.dun;
+    let ex = p.x, ey = p.y - 6;
+    if (dun.solidAt(ex, ey)) ey = p.y - 1;
+    const m = 24;
+    const bx = this.cam.x - m, by = this.cam.y - m, bw = this.viewW + m * 2, bh = this.viewH + m * 2;
+    const v = this.vision;
+    v.compute(dun, ex, ey, bx, by, bw, bh);
+    const x0 = Math.max(0, Math.floor(bx / 16)), y0 = Math.max(0, Math.floor(by / 16));
+    const x1 = Math.min(dun.W - 1, Math.floor((bx + bw) / 16)), y1 = Math.min(dun.H - 1, Math.floor((by + bh) / 16));
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = dun.idx(x, y);
+        if (!dun.explored[i] && !dun.isSolidCell(x, y) && v.sees(x * 16 + 8, y * 16 + 8)) dun.explored[i] = 1;
+      }
+    for (let k = 0; k < v.litWalls.length; k += 2) dun.explored[dun.idx(v.litWalls[k], v.litWalls[k + 1])] = 1;
+    for (const e of this.enemies) e.seen = !e.dead && v.seesActor(e);
+  }
+
+  /** Névoa: preto onde nunca foi visto, escuro onde já foi visto, livre no campo de visão. */
+  renderFog(cx, cy) {
+    const f = this.fctx, dun = this.dun;
+    const W = this.fog.width, H = this.fog.height;
+    f.globalCompositeOperation = 'source-over';
+    f.clearRect(0, 0, W, H);
+    f.fillStyle = '#05040b';
+    f.fillRect(0, 0, W, H);
+    f.globalCompositeOperation = 'destination-out';
+    f.fillStyle = 'rgba(0,0,0,0.38)';
+    const x0 = Math.max(0, Math.floor(cx / 16)), y0 = Math.max(0, Math.floor(cy / 16));
+    const x1 = Math.min(dun.W - 1, Math.floor((cx + W) / 16)), y1 = Math.min(dun.H - 1, Math.floor((cy + H) / 16));
+    for (let y = y0; y <= y1; y++) {
+      let run = -1;
+      for (let x = x0; x <= x1 + 1; x++) {
+        const ex = x <= x1 && dun.explored[dun.idx(x, y)];
+        if (ex && run < 0) run = x;
+        else if (!ex && run >= 0) {
+          f.fillRect(run * 16 - cx, y * 16 - cy, (x - run) * 16, 16);
+          run = -1;
+        }
+      }
+    }
+    f.fillStyle = '#000';
+    this.vision.cut(f, cx, cy);
+    const d = this.dctx;
+    d.globalCompositeOperation = 'source-over';
+    d.filter = 'blur(1px)'; // bordas da sombra levemente suaves
+    d.drawImage(this.fog, 0, 0);
+    d.filter = 'none';
   }
 };
