@@ -98,7 +98,7 @@ DG.Projectile = class {
   }
 
   draw(ctx) {
-    const x = Math.round(this.x), y = Math.round(this.y - this.z);
+    const x = DG.snap(this.x), y = DG.snap(this.y - this.z);
     if (this.kind === 'arrow') {
       const img = DG.Assets.get(DG.PATH.fx.arrow);
       ctx.save();
@@ -123,11 +123,11 @@ DG.Projectile = class {
       ctx.fill();
       ctx.globalAlpha = 1;
       const src = this.owner !== 'player' ? DG.Gfx.tinted(img, 'rgba(120,255,80,0.55)') : img;
-      ctx.drawImage(src, Math.round(x - 2 * s), Math.round(y - 2 * s), 4 * s, 4 * s);
+      ctx.drawImage(src, DG.snap(x - 2 * s), DG.snap(y - 2 * s), 4 * s, 4 * s);
       // sombra
       ctx.globalAlpha = 0.3;
       ctx.fillStyle = '#000';
-      ctx.fillRect(x - 1 * s, Math.round(this.y) - 1, 3 * s, 1);
+      ctx.fillRect(x - 1 * s, DG.snap(this.y) - 1, 3 * s, 1);
       ctx.globalAlpha = 1;
     }
   }

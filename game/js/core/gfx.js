@@ -28,11 +28,12 @@ DG.Gfx = {
   /** Desenha o quadro (fx,fy,fw,fh) com âncora (ax,ay) dentro do quadro posicionada em (x,y). */
   frame(ctx, img, fx, fy, fw, fh, x, y, ax, ay, flip = false, scale = 1) {
     if (!img) return;
-    const dx = Math.round(x - ax * scale);
-    const dy = Math.round(y - ay * scale);
+    // posição em pixel real: o que se move desliza suave, mas a arte continua nítida
+    const dx = DG.snap(x - ax * scale);
+    const dy = DG.snap(y - ay * scale);
     if (flip) {
       ctx.save();
-      ctx.translate(Math.round(x), 0);
+      ctx.translate(DG.snap(x), 0);
       ctx.scale(-1, 1);
       ctx.drawImage(img, fx, fy, fw, fh, Math.round(-(fw - ax) * scale), dy, fw * scale, fh * scale);
       ctx.restore();
@@ -44,7 +45,9 @@ DG.Gfx = {
   /** Imagem simples ancorada pelo centro-base. */
   base(ctx, img, x, y, scale = 1) {
     if (!img) return;
-    ctx.drawImage(img, Math.round(x - (img.width * scale) / 2), Math.round(y - img.height * scale), img.width * scale, img.height * scale);
+    // objetos parados (coordenadas inteiras) ficam alinhados à grade do mapa; os que se movem usam pixel real
+    const r = Number.isInteger(x) && Number.isInteger(y) ? Math.round : DG.snap;
+    ctx.drawImage(img, r(x - (img.width * scale) / 2), r(y - img.height * scale), img.width * scale, img.height * scale);
   },
 
   tile(ctx, id, x, y) {
@@ -56,7 +59,7 @@ DG.Gfx = {
     const img = DG.Assets.get(DG.PATH.fx.shadow);
     if (!img) return;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img, Math.round(x - 6.5 * scale), Math.round(y - 3 * scale), 13 * scale, 6 * scale);
+    ctx.drawImage(img, DG.snap(x - 6.5 * scale), DG.snap(y - 3 * scale), 13 * scale, 6 * scale);
     ctx.globalAlpha = 1;
   },
 };

@@ -210,7 +210,7 @@ DG.Obj.Door = class {
       // cadeado (ícone da GUI) sobre a porta trancada
       const ic = DG.Assets.get(DG.PATH.gui.icons(3));
       const i = DG.ICON.lock;
-      ctx.drawImage(ic, (i % 10) * 10 + 1, Math.floor(i / 10) * 10 + 1, 8, 8, Math.round(this.x - 4), Math.round(this.y - 5 + Math.sin(performance.now() / 300)), 8, 8);
+      ctx.drawImage(ic, (i % 10) * 10 + 1, Math.floor(i / 10) * 10 + 1, 8, 8, DG.snap(this.x - 4), DG.snap(this.y - 5 + Math.sin(performance.now() / 300)), 8, 8);
     }
   }
 };
@@ -505,7 +505,7 @@ DG.Obj.Pickup = class {
   }
   draw(ctx) {
     const bob = this.z > 0 ? this.z : Math.sin(this.t * 4) * 1.2 + 1;
-    const x = Math.round(this.x), y = Math.round(this.y);
+    const x = DG.snap(this.x), y = DG.snap(this.y);
     DG.Gfx.shadow(ctx, x, y, 0.6, 0.4);
     if (this.type === 'item') {
       const rar = DG.RARITY[this.item.rarity];
@@ -519,7 +519,7 @@ DG.Obj.Pickup = class {
         ctx.fillRect(x - 2, y - 40, 4, 40);
       }
       ctx.globalAlpha = 1;
-      if (this.img) DG.Gfx.base(ctx, this.img, x, y - bob);
+      if (this.img) DG.Gfx.base(ctx, this.img, x + 1e-9, y - bob);
       else DG.UI.icon(ctx, DG.SLOT_ICON[this.item.slot], x - 4, y - 9 - bob, this.item.rarity === 4 ? 3 : 5);
       return;
     }
@@ -531,6 +531,6 @@ DG.Obj.Pickup = class {
       ctx.fill();
       ctx.globalAlpha = 1;
     }
-    DG.Gfx.base(ctx, this.img, x, y - bob);
+    DG.Gfx.base(ctx, this.img, x + 1e-9, y - bob);
   }
 };

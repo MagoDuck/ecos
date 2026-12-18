@@ -107,11 +107,11 @@ DG.Particles = class {
         const f = DG.FOG_SPRITES[p.fog];
         ctx.globalAlpha = a * p.alpha;
         const src = p.tint ? DG.Gfx.tinted(fog, p.tint) : fog;
-        ctx.drawImage(src, f[0], f[1], f[2], f[3], Math.round(p.x - f[2] / 2), Math.round(p.y - f[3] / 2), f[2], f[3]);
+        ctx.drawImage(src, f[0], f[1], f[2], f[3], DG.snap(p.x - f[2] / 2), DG.snap(p.y - f[3] / 2), f[2], f[3]);
       } else {
         ctx.globalAlpha = a;
         ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x), Math.round(p.y - p.z), p.size, p.size);
+        ctx.fillRect(DG.snap(p.x), DG.snap(p.y - p.z), p.size, p.size);
       }
     }
     ctx.globalAlpha = 1;

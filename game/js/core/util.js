@@ -20,6 +20,9 @@ DG.angleDiff = (a, b) => {
   return d;
 };
 DG.approach = (v, target, step) => (v < target ? Math.min(v + step, target) : Math.max(v - step, target));
+/** Pixels reais por pixel do mundo (a escala inteira da tela) e arredondamento para pixel real. */
+DG.PX = 1;
+DG.snap = (v) => Math.round(v * DG.PX) / DG.PX;
 DG.rectsOverlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** Gerador pseudo-aleatório com semente (mulberry32) para mapas reproduzíveis. */

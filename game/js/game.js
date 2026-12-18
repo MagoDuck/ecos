@@ -13,8 +13,6 @@ DG.Game = class {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.view = document.createElement('canvas');
-    this.vctx = this.view.getContext('2d');
     this.dark = document.createElement('canvas');
     this.dctx = this.dark.getContext('2d');
     this.state = 'loading';
@@ -58,14 +56,12 @@ DG.Game = class {
     this.U = Math.max(2, Math.round(this.S * 0.6));
     this.viewW = Math.ceil(W / this.S);
     this.viewH = Math.ceil(H / this.S);
-    this.view.width = this.viewW;
-    this.view.height = this.viewH;
-    this.dark.width = this.viewW;
-    this.dark.height = this.viewH;
+    this.dark.width = this.viewW + 2;
+    this.dark.height = this.viewH + 2;
+    DG.PX = this.S;
     this.uiW = W / this.U;
     this.uiH = H / this.U;
     this.ctx.imageSmoothingEnabled = false;
-    this.vctx.imageSmoothingEnabled = false;
   }
 
   mouseUI() {
@@ -718,16 +714,23 @@ DG.Game = class {
    * é arredondada (com histerese) e a câmera anda exatamente junto com o pixel do herói.
    */
   pixelCamera() {
-    const p = this.player;
-    if (!p || !this.dun || this.state === 'title') return { x: Math.round(this.cam.x), y: Math.round(this.cam.y) };
-    const ox = p.x - this.cam.x, oy = p.y - this.cam.y;
+    const p = this.player, S = this.S;
+    if (!p || !this.dun || this.state === 'title') return { x: DG.snap(this.cam.x), y: DG.snap(this.cam.y) };
+    // distância herói-câmera em pixels reais, com histerese
+    const ox = (p.x - this.cam.x) * S, oy = (p.y - this.cam.y) * S;
     if (!this.camOff) this.camOff = { x: Math.round(ox), y: Math.round(oy) };
     if (Math.abs(ox - this.camOff.x) > 0.75) this.camOff.x = Math.round(ox);
     if (Math.abs(oy - this.camOff.y) > 0.75) this.camOff.y = Math.round(oy);
+    const axis = (pos, cam, off, mapSize, view) => {
+      if (mapSize <= view) return DG.snap((mapSize - view) / 2);
+      const max = mapSize - view;
+      // encostada na borda do mapa a câmera não rola: usa a posição real dela (antes a trava de
+      // pixel continuava seguindo o herói e fazia o mapa ir e voltar 1 pixel)
+      if (cam <= 0.001 || cam >= max - 0.001) return DG.snap(DG.clamp(cam, 0, max));
+      return DG.clamp((Math.round(pos * S) - off) / S, 0, max);
+    };
     const mw = this.dun.W * 16, mh = this.dun.H * 16;
-    const x = mw <= this.viewW ? Math.round((mw - this.viewW) / 2) : DG.clamp(Math.round(p.x) - this.camOff.x, 0, mw - this.viewW);
-    const y = mh <= this.viewH ? Math.round((mh - this.viewH) / 2) : DG.clamp(Math.round(p.y) - this.camOff.y, 0, mh - this.viewH);
-    return { x, y };
+    return { x: axis(p.x, this.cam.x, this.camOff.x, mw, this.viewW), y: axis(p.y, this.cam.y, this.camOff.y, mh, this.viewH) };
   }
   followCamera(dt) {
     const p = this.player;
@@ -808,10 +811,7 @@ DG.Game = class {
       this.screens.drawLoading(ctx);
       return;
     }
-    if (this.dun && this.state !== 'transition' && this.state !== 'classSelect') {
-      this.renderWorld();
-      ctx.drawImage(this.view, 0, 0, this.viewW * this.S, this.viewH * this.S);
-    }
+    if (this.dun && this.state !== 'transition' && this.state !== 'classSelect') this.renderWorld(ctx);
     ctx.setTransform(this.U, 0, 0, this.U, 0, 0);
     ctx.imageSmoothingEnabled = false;
     if (this.player && ['playing', 'pause', 'inventory', 'map', 'dead'].includes(this.state)) DG.HUD.draw(ctx, this);
@@ -824,11 +824,18 @@ DG.Game = class {
     this.screens.draw(ctx);
   }
 
-  renderWorld() {
-    const v = this.vctx, W = this.viewW, H = this.viewH;
+  /**
+   * Desenha o mundo direto na tela, com escala inteira S: cada pixel da arte vira S×S pixels reais
+   * (continua nítido), mas a câmera e o que se move andam de 1 em 1 pixel real. Antes o mundo era
+   * desenhado numa tela pequena e ampliado, e só podia rolar em saltos de S pixels (em "escadinha"
+   * na diagonal).
+   */
+  renderWorld(v) {
+    const W = this.viewW, H = this.viewH, S = this.S;
     v.setTransform(1, 0, 0, 1, 0, 0);
+    v.imageSmoothingEnabled = false;
     v.fillStyle = '#0b0912';
-    v.fillRect(0, 0, W, H);
+    v.fillRect(0, 0, this.canvas.width, this.canvas.height);
     let sx = 0, sy = 0;
     if (this.shakeT > 0) {
       sx = Math.round(DG.rand.range(-1, 1) * this.shakeMag);
@@ -837,11 +844,12 @@ DG.Game = class {
     const pc = this.pixelCamera();
     this.camPix = pc;
     const cx = pc.x, cy = pc.y;
-    v.translate(-cx + sx, -cy + sy);
+    const worldT = () => v.setTransform(S, 0, 0, S, Math.round((-cx + sx) * S), Math.round((-cy + sy) * S));
+    worldT();
     // mapa (só a parte visível)
     const mc = this.dun.render();
-    const x0 = Math.max(0, cx - 2), y0 = Math.max(0, cy - 2);
-    const w = Math.min(mc.width - x0, W + 4), h = Math.min(mc.height - y0, H + 4);
+    const x0 = Math.max(0, Math.floor(cx) - 2), y0 = Math.max(0, Math.floor(cy) - 2);
+    const w = Math.min(mc.width - x0, W + 5), h = Math.min(mc.height - y0, H + 5);
     if (w > 0 && h > 0) v.drawImage(mc, x0, y0, w, h, x0, y0, w, h);
 
     const inView = (x, y, m = 48) => x > cx - m && x < cx + W + m && y > cy - m && y < cy + H + m;
@@ -864,13 +872,15 @@ DG.Game = class {
     // iluminação
     this.renderLighting(cx - sx, cy - sy);
     v.setTransform(1, 0, 0, 1, 0, 0);
-    v.drawImage(this.dark, 0, 0);
-    v.translate(-cx + sx, -cy + sy);
+    v.imageSmoothingEnabled = true; // a escuridão é um degradê: suavizada não "pisca" ao rolar
+    v.drawImage(this.dark, 0, 0, this.dark.width * S, this.dark.height * S);
+    v.imageSmoothingEnabled = false;
+    worldT();
     // sobreposições de mundo (acima da escuridão)
     for (const e of this.enemies) {
       if (e.dead || e.boss || !inView(e.x, e.y)) continue;
       if (e.hp < e.maxHp || e.elite || e === this.target) {
-        const bw = e.elite ? 18 : 14, bx = Math.round(e.x - bw / 2), by = Math.round(e.y - 25 * e.scale);
+        const bw = e.elite ? 18 : 14, bx = DG.snap(e.x - bw / 2), by = DG.snap(e.y - 25 * e.scale);
         v.fillStyle = '#1a1424';
         v.fillRect(bx - 1, by - 1, bw + 2, 4);
         v.fillStyle = '#5a1a22';
@@ -896,7 +906,7 @@ DG.Game = class {
 
   renderLighting(cx, cy) {
     const d = this.dctx;
-    const W = this.viewW, H = this.viewH;
+    const W = this.dark.width, H = this.dark.height;
     d.globalCompositeOperation = 'source-over';
     d.clearRect(0, 0, W, H);
     d.fillStyle = `rgba(6,4,14,${this.darkness})`;
