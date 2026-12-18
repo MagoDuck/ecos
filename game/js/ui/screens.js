@@ -116,7 +116,7 @@ DG.Screens = class {
       case 'gameover':
       case 'victory':
         if (this.t < 1) return;
-        this.menu([{ label: 'Voltar ao menu', action: () => { g.dun = null; g.player = null; this.open('title'); } }], g.uiW / 2, g.uiH * 0.8, 170);
+        this.menu([{ label: 'Voltar ao menu', action: () => { g.dun = null; g.player = null; this.open('title'); } }], g.uiW / 2, this.endLayout().menuY, 170);
         break;
     }
   }
@@ -166,7 +166,7 @@ DG.Screens = class {
   drawTitle(ctx) {
     const g = this.g, U = DG.UI;
     this.dim(ctx, 0.35);
-    const scale = g.uiW > 520 ? 2 : 1;
+    const scale = g.uiW > 520 && g.uiH > 330 ? 2 : 1;
     this.logo(ctx, g.uiW / 2, Math.round(g.uiH * 0.12), scale);
     U.text(ctx, 'Um dungeon crawler de fantasia', g.uiW / 2, Math.round(g.uiH * 0.12) + 64 * scale + 6, { align: 'center', color: '#c9b8a8' });
     this.drawMenu(ctx);
@@ -223,15 +223,23 @@ DG.Screens = class {
     const w = Math.min(330, g.uiW - 20), h = Math.min(250, g.uiH - 20), x = g.uiW / 2 - w / 2, y = g.uiH / 2 - h / 2;
     U.panel(ctx, x, y, w, h, 'header', 1);
     U.text(ctx, 'Controles', x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
-    const rows = [
-      ['Mover', 'WASD / Setas'], ['Ataque', 'J / Botão esquerdo'], ['Habilidade 1', 'K / Q / Botão direito'], ['Habilidade 2', 'L / R'],
-      ['Esquiva', 'Espaço / Shift'], ['Interagir', 'E / F'], ['Poções', '1  2  3  4'], ['Inventário', 'I / Tab'], ['Mapa', 'M'], ['Pausa', 'Esc / P'],
-    ];
+    const touch = DG.Input.touchMode;
+    const rows = touch
+      ? [
+        ['Mover', 'Arraste no lado esquerdo'], ['Ataque', 'Botão grande (segure)'], ['Habilidades', 'Botões ao lado do ataque'],
+        ['Esquiva', 'Botão da bota'], ['Interagir', 'Botão de confirmar'], ['Poções', 'Toque no cinto'], ['Mira', 'Automática no inimigo'],
+        ['Inventário / Mapa', 'Botões no alto'], ['Pausa', 'Botão de pausa'],
+      ]
+      : [
+        ['Mover', 'WASD / Setas'], ['Ataque', 'J / Botão esquerdo'], ['Habilidade 1', 'K / Q / Botão direito'], ['Habilidade 2', 'L / R'],
+        ['Esquiva', 'Espaço / Shift'], ['Interagir', 'E / F'], ['Poções', '1  2  3  4'], ['Inventário', 'I / Tab'], ['Mapa', 'M'], ['Pausa', 'Esc / P'],
+      ];
+    const step = Math.min(18, (h - 50) / rows.length);
     rows.forEach((r, i) => {
-      U.text(ctx, r[0], x + 14, y + 26 + i * 18, { color: '#c9b8a8' });
-      U.text(ctx, r[1], x + w - 14, y + 26 + i * 18, { align: 'right' });
+      U.text(ctx, r[0], x + 14, y + 26 + i * step, { color: '#c9b8a8' });
+      U.text(ctx, r[1], x + w - 14, y + 26 + i * step, { align: 'right' });
     });
-    U.text(ctx, 'Clique ou Enter para voltar', x + w / 2, y + h - 16, { align: 'center', color: '#8d8a9a' });
+    U.text(ctx, touch ? 'Toque para voltar' : 'Clique ou Enter para voltar', x + w / 2, y + h - 16, { align: 'center', color: '#8d8a9a' });
   }
 
   drawPause(ctx) {
@@ -288,13 +296,27 @@ DG.Screens = class {
     if (this.t >= 1) this.drawMenu(ctx);
   }
 
+  /** Posições da tela de fim: resumo encolhe em telas baixas para caber título, resumo e botão. */
+  endLayout() {
+    const g = this.g;
+    const menuY = Math.min(g.uiH * 0.8, g.uiH - 26);
+    const w = Math.min(300, g.uiW - 20), x = g.uiW / 2 - w / 2;
+    let h = 200, y = Math.round(g.uiH * 0.42 - h / 2);
+    if (y < 48 || y + h > menuY - 6) {
+      y = 48;
+      h = Math.min(200, menuY - 6 - y);
+    }
+    return { w, h, x, y, menuY };
+  }
+
   drawEnd(ctx, victory) {
     const g = this.g, U = DG.UI, p = g.player;
     if (victory) {
       ctx.fillStyle = 'rgba(10,8,4,0.85)';
       ctx.fillRect(0, 0, g.uiW, g.uiH);
     } else this.dim(ctx, 0.9);
-    const w = Math.min(300, g.uiW - 20), h = 200, x = g.uiW / 2 - w / 2, y = g.uiH * 0.42 - h / 2;
+    // em telas baixas (celular deitado) o resumo encolhe para caber título, resumo e botão
+    const { w, h, x, y } = this.endLayout();
     U.text(ctx, victory ? 'Vitória!' : 'Fim de jogo', g.uiW / 2, y - 40, { align: 'center', size: 16, color: victory ? '#ffe14a' : '#ff5050' });
     U.text(ctx, victory ? 'O Xamã Ancião caiu e o abismo silenciou.' : 'A masmorra reivindicou mais uma alma.', g.uiW / 2, y - 18, { align: 'center', color: '#e8dcc8' });
     U.panel(ctx, x, y, w, h, 'header', victory ? 4 : 1);
@@ -307,9 +329,10 @@ DG.Screens = class {
       ['Ouro coletado', DG.fmt(s.gold)], ['Baús abertos', s.chests], ['Segredos achados', s.secrets], ['Dano causado', DG.fmt(s.damage)],
       ['Mortes', s.deaths], ['Tempo', Math.floor(t / 60) + 'min ' + (t % 60) + 's'],
     ];
+    const step = Math.min(16, (h - 30) / rows.length);
     rows.forEach((r, i) => {
-      U.text(ctx, r[0], x + 14, y + 24 + i * 16, { color: '#c9b8a8' });
-      U.text(ctx, '' + r[1], x + w - 14, y + 24 + i * 16, { align: 'right' });
+      U.text(ctx, r[0], x + 14, y + 24 + i * step, { color: '#c9b8a8' });
+      U.text(ctx, '' + r[1], x + w - 14, y + 24 + i * step, { align: 'right' });
     });
     if (victory && Math.random() < 0.3) g.fx.burst(g.cam.x + Math.random() * g.viewW, g.cam.y + Math.random() * g.viewH * 0.6, 8, ['#ffe14a', '#ff9f1c', '#7fd06a', '#3fbfff'], { speed: 80 });
     if (this.t >= 1) this.drawMenu(ctx);
@@ -430,6 +453,13 @@ DG.Screens = class {
     const f = Math.floor(this.t * 6) % 4;
     DG.Gfx.shadow(ctx, L.x + 69, L.y + 30 + 46, 2, 0.5);
     ctx.drawImage(img, f * 32, 0, 32, 32, L.x + 69 - 32, L.y + 34, 64, 64);
+    // detalhes do item: à direita, abaixo do cinto; em telas baixas (celular deitado) não cabem ali,
+    // então ocupam a coluna da esquerda, no lugar dos atributos, enquanto houver item selecionado
+    const detailSel = this.hover || sel;
+    const item = this.invItemAt(detailSel);
+    const beltY = L.bagY + 4 * (ss + 2) + 6;
+    const btnY = L.y + L.h - 26;
+    const compact = btnY - 4 - (beltY + 28) < 72;
     // atributos
     let sy = L.y + 98;
     const stat = (label, v, icon, set) => {
@@ -438,6 +468,7 @@ DG.Screens = class {
       U.text(ctx, v, L.x + 128, sy, { align: 'right' });
       sy += 11;
     };
+    if (!(compact && item)) {
     stat('Nível', p.level + '  (' + Math.floor(p.xp) + '/' + DG.xpForLevel(p.level) + ')', DG.ICON.star, 3);
     stat('Vida', Math.ceil(p.hp) + '/' + p.maxHp, DG.ICON.heart, 1);
     stat('Mana', Math.floor(p.mp) + '/' + p.maxMp, DG.ICON.bolt, 6);
@@ -447,6 +478,7 @@ DG.Screens = class {
     if (p.block) stat('Bloqueio', Math.round(p.block) + '%', DG.ICON.shield, 6);
     if (p.lifesteal) stat('Roubo vida', p.lifesteal.toFixed(1) + '%', DG.ICON.heart, 4);
     stat('Ouro', DG.fmt(inv.gold), DG.ICON.gem, 3);
+    }
     // mochila
     U.text(ctx, 'Mochila ' + (DG.BAG_SIZE - inv.freeSlots()) + '/' + DG.BAG_SIZE, L.bagX, L.y + 14, { color: '#c9b8a8' });
     for (let i = 0; i < DG.BAG_SIZE; i++) {
@@ -454,7 +486,6 @@ DG.Screens = class {
       drawItemSlot(bx, by, inv.bag[i], sel.area === 'bag' && sel.i === i);
     }
     // cinto
-    const beltY = L.bagY + 4 * (ss + 2) + 6;
     this.beltRects = [];
     DG.CONSUMABLE_ORDER.forEach((id, i) => {
       const c = DG.CONSUMABLES[id];
@@ -466,10 +497,14 @@ DG.Screens = class {
       this.beltRects.push({ x: bx, y: by, w: 22, h: 22, id });
     });
     // detalhes do item
-    const detailSel = this.hover || sel;
-    const item = this.invItemAt(detailSel);
-    const dx = L.bagX, dy = beltY + 28, dw = L.x + L.w - 10 - dx, dh = L.y + L.h - 30 - dy;
-    U.panel(ctx, dx, dy, dw, Math.max(30, dh), 'plain', 7);
+    let dx = L.bagX, dy = beltY + 28, dw = L.x + L.w - 10 - dx, dh = L.y + L.h - 30 - dy;
+    if (compact) {
+      dx = L.x + 8;
+      dy = L.y + 96;
+      dw = L.bagX - 10 - dx;
+      dh = btnY - 4 - dy;
+    }
+    if (!compact || item) U.panel(ctx, dx, dy, dw, Math.max(30, dh), 'plain', 7);
     if (item) {
       const rar = DG.RARITY[item.rarity];
       U.text(ctx, item.name, dx + 6, dy + 5, { color: rar.color });
@@ -489,7 +524,7 @@ DG.Screens = class {
         }
         U.text(ctx, 'Valor: ' + Math.round(DG.Items.value(item) * 0.5), dx + dw - 6, ly, { align: 'right', color: '#ffd23f' });
       } else U.text(ctx, 'Equipado', dx + 6, dy + Math.max(30, dh) - 13, { color: '#ffe14a' });
-    } else U.text(ctx, 'Selecione um item', dx + 6, dy + 5, { color: '#8d8a9a' });
+    } else if (!compact) U.text(ctx, 'Selecione um item', dx + 6, dy + 5, { color: '#8d8a9a' });
     // botões
     const by = L.y + L.h - 26;
     const curItem = this.invItemAt(sel);

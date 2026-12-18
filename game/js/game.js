@@ -58,8 +58,9 @@ DG.Game = class {
     this.canvas.style.height = H / dpr + 'px';
     this.S = Math.max(2, Math.floor(Math.min(W / 420, H / 240)));
     // interface: escala inteira que caiba ao menos 420x290 (os painéis maiores); no toque, a maior que couber
+    // no toque a escala não precisa ser inteira (telas densas): interface ~1,5x maior, cabendo 400x250
     const fitU = Math.max(1, Math.floor(Math.min(W / 420, H / 290)));
-    this.U = DG.Input.touchMode ? fitU : Math.min(fitU, Math.max(2, Math.round(this.S * 0.6)));
+    this.U = DG.Input.touchMode ? Math.max(1, Math.min(W / 400, H / 250)) : Math.min(fitU, Math.max(2, Math.round(this.S * 0.6)));
     this.viewW = Math.ceil(W / this.S);
     this.viewH = Math.ceil(H / this.S);
     this.dark.width = this.viewW + 2;

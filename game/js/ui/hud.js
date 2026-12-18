@@ -55,6 +55,7 @@ DG.HUD = {
       null,
       ...DG.CONSUMABLE_ORDER.map((id, i) => ({ icon: DG.CONSUMABLES[id].icon, key: '' + (i + 1), count: p.inv.belt[id], cons: id, set: id === 'hp' ? 1 : id === 'mp' ? 6 : id === 'elixir' ? 4 : 3 })),
     ];
+    if (DG.Input.touchMode) slots.splice(0, 5);
     const ss = 24, gap = 3;
     const totalW = slots.reduce((a, s) => a + (s ? ss + gap : 8), -gap);
     let sx = Math.round(W / 2 - totalW / 2);
@@ -123,7 +124,7 @@ DG.HUD = {
     if (g.interactTarget && g.interactTarget.prompt && g.state === 'playing') {
       const o = g.interactTarget;
       const s = g.worldToUI(o.x, o.y - 30);
-      const label = '[E] ' + o.prompt;
+      const label = (DG.Input.touchMode ? '' : '[E] ') + o.prompt;
       const w = U.width(ctx, label) + 12;
       U.panel(ctx, s.x - w / 2, s.y - 8, w, 18, 'strip', 1);
       U.text(ctx, label, s.x, s.y - 4, { align: 'center', color: '#ffe14a' });

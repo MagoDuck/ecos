@@ -11,7 +11,7 @@ DG.Touch = {
   owners: new Map(), // id do toque -> { kind: 'btn'|'stick'|'mouse', id? }
   stick: null, // { id, ox, oy, x, y }
   lastTouch: 0,
-  R: 30, // raio do joystick (pixels de interface)
+  R: 36, // raio do joystick (pixels de interface)
 
   init(canvas, game) {
     this.canvas = canvas;
@@ -52,21 +52,22 @@ DG.Touch = {
     if (!p) return [];
     const c = p.cls;
     const atkIcon = c.attack.type === 'melee' ? DG.ICON.sword : c.attack.type === 'arrow' ? DG.ICON.up : DG.ICON.spark;
+    // grupo do polegar direito (abaixo do painel do andar, à direita do cinto de poções)
     const b = [
-      { id: 'atk', code: 'TouchAttack', x: W - 44, y: H - 50, r: 24, icon: atkIcon, set: 2, cd: p.cd.attack / c.attack.cd },
-      { id: 's1', code: 'TouchSkill1', x: W - 102, y: H - 36, r: 16, icon: c.skills[0].icon, set: 6, cd: p.cd.s0 / c.skills[0].cd, mana: c.skills[0].mana },
-      { id: 's2', code: 'TouchSkill2', x: W - 92, y: H - 92, r: 16, icon: c.skills[1].icon, set: 6, cd: p.cd.s1 / c.skills[1].cd, mana: c.skills[1].mana },
-      { id: 'dash', code: 'TouchDash', x: W - 40, y: H - 112, r: 16, icon: DG.ICON.boot, set: 5, cd: p.cd.dash / 0.75 },
+      { id: 'atk', code: 'TouchAttack', x: W - 46, y: H - 48, r: 28, icon: atkIcon, set: 2, cd: p.cd.attack / c.attack.cd },
+      { id: 's1', code: 'TouchSkill1', x: W - 110, y: H - 32, r: 19, icon: c.skills[0].icon, set: 6, cd: p.cd.s0 / c.skills[0].cd, mana: c.skills[0].mana },
+      { id: 's2', code: 'TouchSkill2', x: W - 100, y: H - 92, r: 19, icon: c.skills[1].icon, set: 6, cd: p.cd.s1 / c.skills[1].cd, mana: c.skills[1].mana },
+      { id: 'dash', code: 'TouchDash', x: W - 162, y: H - 30, r: 19, icon: DG.ICON.boot, set: 5, cd: p.cd.dash / 0.75 },
     ];
-    if (g.interactTarget && g.interactTarget.prompt) b.push({ id: 'use', code: 'TouchInteract', x: W - 146, y: H - 78, r: 16, icon: DG.ICON.check, set: 4 });
+    if (g.interactTarget && g.interactTarget.prompt) b.push({ id: 'use', code: 'TouchInteract', x: W - 158, y: H - 84, r: 19, icon: DG.ICON.check, set: 4 });
     // linha de atalhos abaixo do painel de status
-    const ty = 84;
+    const ty = 86;
     b.push(
-      { id: 'inv', code: 'TouchInv', x: 18, y: ty, r: 12, icon: DG.ICON.chest, set: 3, small: true },
-      { id: 'map', code: 'TouchMap', x: 46, y: ty, r: 12, icon: DG.ICON.map, set: 3, small: true },
-      { id: 'pause', code: 'TouchPause', x: 74, y: ty, r: 12, icon: DG.ICON.pause, set: 3, small: true },
+      { id: 'inv', code: 'TouchInv', x: 20, y: ty, r: 14, icon: DG.ICON.chest, set: 3, small: true },
+      { id: 'map', code: 'TouchMap', x: 54, y: ty, r: 14, icon: DG.ICON.map, set: 3, small: true },
+      { id: 'pause', code: 'TouchPause', x: 88, y: ty, r: 14, icon: DG.ICON.pause, set: 3, small: true },
     );
-    if (document.fullscreenEnabled) b.push({ id: 'full', x: 102, y: ty, r: 12, small: true, full: true });
+    if (document.fullscreenEnabled) b.push({ id: 'full', x: 122, y: ty, r: 14, small: true, full: true });
     return b;
   },
 
@@ -210,10 +211,10 @@ DG.Touch = {
     }
     const U = DG.UI, p = g.player;
     // joystick
-    const s = this.stick || { ox: 52, oy: g.uiH - 56, x: 52, y: g.uiH - 56, idle: true };
+    const s = this.stick || { ox: 58, oy: g.uiH - 60, x: 58, y: g.uiH - 60, idle: true };
     ctx.globalAlpha = s.idle ? 0.35 : 0.8;
     this.circle(ctx, s.ox, s.oy, this.R, 'rgba(20,16,30,0.45)', 'rgba(232,220,200,0.55)');
-    this.circle(ctx, s.x, s.y, 12, 'rgba(232,220,200,0.45)', 'rgba(255,255,255,0.7)');
+    this.circle(ctx, s.x, s.y, 15, 'rgba(232,220,200,0.45)', 'rgba(255,255,255,0.7)');
     ctx.globalAlpha = 1;
     // botões
     const held = new Set([...this.owners.values()].filter((o) => o.kind === 'btn').map((o) => o.b.id));
@@ -233,7 +234,7 @@ DG.Touch = {
       ctx.globalAlpha = noMana ? 0.45 : 1;
       if (b.full) this.fullIcon(ctx, b.x, b.y);
       else {
-        const sc = b.r >= 20 ? 3 : b.small ? 1 : 2;
+        const sc = b.r >= 24 ? 3 : 2;
         U.icon(ctx, b.icon, b.x - 4 * sc, b.y - 4 * sc, noMana ? 7 : b.set, sc);
       }
       if (b.mana) U.text(ctx, '' + b.mana, b.x + b.r - 2, b.y + b.r - 8, { align: 'right', size: 8, color: '#7fc8ff' });
@@ -254,7 +255,7 @@ DG.Touch = {
   fullIcon(ctx, x, y) {
     ctx.strokeStyle = '#e8dcc8';
     ctx.lineWidth = 1.5;
-    const a = 5, l = 3;
+    const a = 7, l = 4;
     ctx.beginPath();
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       ctx.moveTo(x + sx * a, y + sy * (a - l));
