@@ -40,20 +40,32 @@ aparelho em pé, ele pausa e pede para girar.
 
 - **3 classes:** Cavaleiro (espada; Golpe Giratório e Investida), Arqueira (arco; Rajada e Flecha
   Perfurante), Maga (bola de fogo; Nova de Fogo e Meteoro).
-- **9 andares procedurais:** salas + corredores (árvore geradora + ciclos), todas as salas
-  acessíveis (validado por flood fill), salas de tesouro, biblioteca, depósito, armadilhas,
-  quartel e combate; sala secreta atrás de parede rachada (quebre-a ou puxe a alavanca);
-  porta de saída trancada (a chave fica com um inimigo de elite); alçapão para descer.
+- **3 andares fixos e enormes** (153×114 tiles, iguais em toda partida): Celas Esquecidas, Fortaleza
+  de Grukk e Altar do Abismo. Salas de tesouro, biblioteca, depósito, armadilhas, quartel, combate e
+  salões com pilares; a dificuldade sobe sala a sala (profundidade 1 a 9).
+- **43 passagens secretas**, que levam a 28 salas escondidas ou servem de atalho, de três tipos:
+  parede rachada (quebre com ataques), parede ilusória (parece comum, solta um pouco de poeira e some
+  ao ser tocada) e parede que só abre com uma alavanca de outra sala (soa oca se você bater nela).
+  O mapa (M) mostra quantas você já achou no andar.
+- **Chefe no fim de cada andar**, atrás de uma porta trancada: a chave é guardada por um inimigo de
+  elite longe dali. Derrotar o chefe abre o alçapão para o próximo andar.
 - **Armadilhas:** espinhos, grades de fogo, lançadores de flechas.
 - **Inimigos:** Rato, Goblin, Orc e Xamã (projéteis), com detecção por linha de visão,
-  perseguição por campo de fluxo, alerta em grupo, elites, animação de morte e drops.
-- **Chefes** (andares 3, 6 e 9): Rei Rato, Grukk e Xamã Ancião Vorh — várias fases, ataques
+  perseguição por campo de fluxo, alerta em grupo, elites (aura vermelha), animação de morte e drops.
+- **Variantes coloridas**, cada uma com nome, atributos e truque próprios: Rato Gélido (azul, deixa lento),
+  Rato da Peste (verde, envenena), Goblin Sombrio (roxo, rápido e forte, mas frágil), Goblin Explosivo
+  (laranja, explode ao morrer), Orc de Pedra (cinza, lento e resistente), Orc Dourado (rápido), Xamã da
+  Tempestade (azul, três tiros em leque) e Xamã Curandeiro (rosa, cura os aliados). O elixir cura
+  lentidão e veneno. Para criar outras, edite `DG.ENEMY_VARIANTS` em `js/entities/enemies.js`.
+- **Campo de visão:** o herói enxerga tudo o que está em linha reta com ele, até a parede ou porta fechada
+  mais próxima; o que já foi visto e saiu da vista fica escurecido.
+- **Chefes** (andares 1, 2 e 3): Rei Rato, Grukk e Xamã Ancião Vorh — várias fases, ataques
   telegrafados, invocações, ondas de choque, leques e espirais de fogo, recompensas lendárias.
 - **Itens:** armas, armaduras, escudos e anéis com 5 raridades (Comum → Lendário) e
   atributos aleatórios; poções de vida/mana, elixir e pergaminho; ouro e chaves.
 - **Progressão:** XP e níveis, equipamentos, 3 vidas (renascer custa 30% do ouro),
-  salvamento automático a cada andar (botão *Continuar* no menu).
-- **Vitória:** derrotar o chefe do 9º andar. **Derrota:** morrer sem vidas restantes.
+  salvamento automático a cada andar e a cada 15 segundos (botão *Continuar* no menu).
+- **Vitória:** derrotar o chefe do 3º andar. **Derrota:** morrer sem vidas restantes.
 
 ## Estrutura do código
 
@@ -63,12 +75,13 @@ game/
   js/core/      util (RNG, helpers), assets (carregamento/caminhos), input, audio (sons sintetizados), gfx
   js/engine/    particles (partículas, textos flutuantes, sangue)
   js/systems/   items (raridade/geração), inventory, combat
-  js/world/     generator (mapa), tiles (autotile das paredes), dungeon (colisão, LOS, pathing),
+  js/world/     layouts (planta dos 3 andares: edite aqui para mudar salas, corredores e segredos),
+                generator (transforma a planta em mapa), tiles (autotile das paredes), dungeon (colisão, LOS, pathing),
                 populate (salas, objetos, inimigos), objects (baús, portas, armadilhas...)
   js/entities/  actor, classes, player, enemies, bosses, projectiles
   js/ui/        widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), touch (joystick e botões de toque)
   js/game.js    estado do jogo, loop de atualização e renderização
-  tools/        server.js, test_generator.js (valida 1800 mapas), viewer/catalog (inspeção de assets)
+  tools/        server.js, test_generator.js (valida os 3 andares; --map desenha no terminal), viewer/catalog (inspeção de assets)
 ```
 
 ## Catálogo de recursos usados

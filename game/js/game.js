@@ -3,11 +3,10 @@
  * Núcleo do jogo: estados, ciclo principal, câmera, iluminação, criação de andares,
  * coleta de itens, eventos de combate, morte/renascimento, vitória e salvamento.
  */
-DG.FLOOR_NAMES = {
-  1: 'Celas Esquecidas', 2: 'Corredores Úmidos', 3: 'Ninho do Rei Rato', 4: 'Catacumbas', 5: 'Arsenal Abandonado',
-  6: 'Salão de Guerra', 7: 'Criptas Profundas', 8: 'Templo Profanado', 9: 'Altar do Abismo',
-};
-DG.SAVE_KEY = 'ecos_da_masmorra_save_v1';
+DG.SAVE_KEY = 'ecos_da_masmorra_save_v2'; // v2: masmorra fixa de 3 andares (saves da v1 não servem)
+DG.AUTOSAVE_EVERY = 15; // segundos (os andares são enormes: fechar a página não pode custar o andar inteiro)
+
+DG.FOG_PAD = 4; // sobra da névoa em volta da tela, para o desfoque não clarear as bordas
 
 DG.Game = class {
   constructor(canvas) {
@@ -66,8 +65,8 @@ DG.Game = class {
     this.viewH = Math.ceil(H / this.S);
     this.dark.width = this.viewW + 2;
     this.dark.height = this.viewH + 2;
-    this.fog.width = this.dark.width;
-    this.fog.height = this.dark.height;
+    this.fog.width = this.dark.width + DG.FOG_PAD * 2;
+    this.fog.height = this.dark.height + DG.FOG_PAD * 2;
     DG.PX = this.S;
     this.uiW = W / this.U;
     this.uiH = H / this.U;
@@ -96,7 +95,7 @@ DG.Game = class {
   }
   save() {
     try {
-      localStorage.setItem(DG.SAVE_KEY, JSON.stringify({ player: this.player.serialize(), floor: this.floor, runSeed: this.runSeed, floorState: this.serializeFloor() }));
+      localStorage.setItem(DG.SAVE_KEY, JSON.stringify({ player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() }));
     } catch (e) { /* armazenamento indisponível */ }
   }
   clearSave() {
@@ -107,14 +106,12 @@ DG.Game = class {
 
   newRun(clsId) {
     this.player = new DG.Player(clsId);
-    this.runSeed = (Math.random() * 1e9) | 0;
     this.goToFloor(1);
   }
   continueRun() {
     try {
       const s = JSON.parse(localStorage.getItem(DG.SAVE_KEY));
       this.player = new DG.Player(s.player.clsId, s.player);
-      this.runSeed = s.runSeed;
       this.goToFloor(s.floor, s.floorState);
     } catch (e) {
       console.error(e);
@@ -140,10 +137,8 @@ DG.Game = class {
   }
 
   loadFloor(n) {
-    const seed = (this.runSeed + n * 100003) >>> 0;
-    const data = DG.Generator.generate(n, seed);
-    this.dun = new DG.Dungeon(data);
-    const spawns = DG.Populate.run(this.dun, n, new DG.RNG(seed ^ 0x9e3779b9));
+    this.dun = new DG.Dungeon(DG.Generator.build(n));
+    const spawns = DG.Populate.run(this.dun, n, new DG.RNG(this.dun.seed));
     this.fx.clear();
     this.enemies = [];
     this.objects = [];
@@ -159,21 +154,15 @@ DG.Game = class {
     this.banner = null;
     this.interactTarget = null;
     this.vision = new DG.Vision();
-    this.secretHp = 4;
+    this.autosaveT = DG.AUTOSAVE_EVERY;
     this.buildObjects(spawns.objects);
     for (const d of this.dun.doors) this.objects.push(new DG.Obj.Door(d, this));
-    for (const e of spawns.enemies) {
-      const en = new DG.Enemy(e.type, e.x, e.y, n, e.elite);
-      en.keyGuard = !!e.keyGuard;
-      this.enemies.push(en);
-    }
-    if (spawns.boss) {
-      const b = new DG.Boss(n, spawns.boss.x, spawns.boss.y, spawns.boss.room);
-      b.spawn = { x: b.x, y: b.y };
-      this.enemies.push(b);
-      this.bossEntity = b;
-    } else this.bossEntity = null;
-    // identificadores estáveis (mesma semente = mesma ordem) para salvar o estado do andar
+    for (const e of spawns.enemies) this.enemies.push(new DG.Enemy(e.type, e.x, e.y, e.depth, e.elite));
+    const b = new DG.Boss(n, spawns.boss.x, spawns.boss.y, spawns.boss.room);
+    b.spawn = { x: b.x, y: b.y };
+    this.enemies.push(b);
+    this.bossEntity = b;
+    // identificadores estáveis (mesmo andar = mesma ordem) para salvar o estado do andar
     this.objects.forEach((o, i) => (o.sid = i));
     this.initialObjCount = this.objects.length;
     this.enemies.forEach((e, i) => (e.sid = i));
@@ -185,16 +174,23 @@ DG.Game = class {
     p.state = 'normal';
     p.kx = p.ky = 0;
     p.invuln = 1.5;
+    p.cure();
     p.setFacing(0, 1);
     this.dun.render();
     this.minimap = null;
     this.snapCamera();
-    this.darkness = Math.min(0.86, 0.6 + n * 0.028);
+    this.gloom = 0.04 + n * 0.04; // penumbra do que está à vista (um pouco maior a cada andar)
+  }
+
+  /** Profundidade (1 a 9) do lugar: dificuldade e qualidade do loot da sala; nos corredores, a média do andar. */
+  depthAt(x, y) {
+    const r = this.dun.roomAt(x, y);
+    return r ? r.depth : this.floor * 3 - 1;
   }
 
   /**
    * Estado do andar atual para o salvamento: o que já foi aberto, quebrado, coletado ou derrotado.
-   * Sem isso, "Salvar e sair" + "Continuar" regenerava o andar com baús cheios (loot infinito).
+   * Sem isso, "Salvar e sair" + "Continuar" refazia o andar com baús cheios (loot infinito).
    */
   serializeFloor() {
     if (!this.dun || !this.player) return null;
@@ -202,9 +198,11 @@ DG.Game = class {
     for (const o of this.objects) if (o.sid !== undefined && !o.removed) present.add(o.sid);
     const removed = [];
     for (let i = 0; i < this.initialObjCount; i++) if (!present.has(i)) removed.push(i);
-    const opened = [], pulled = [], doors = [], drops = [];
+    const opened = [], pulled = [], doors = [], unlocked = [], drops = [];
     for (const o of this.objects) {
       if (o.removed) continue;
+      // destrancada é salva à parte: a porta do chefe pode estar fechada no meio da luta com a chave já gasta
+      if (o instanceof DG.Obj.Door && !o.locked) unlocked.push(o.sid);
       if (o instanceof DG.Obj.Chest && o.opened && o.pending === undefined) opened.push(o.sid);
       else if (o instanceof DG.Obj.Chest && o.pending !== undefined) {
         // baú aberto há menos de 0,35 s: o loot ainda não caiu, então ele conta como fechado
@@ -222,9 +220,8 @@ DG.Game = class {
     for (let i = 0; i < this.dun.explored.length; i++) explored += this.dun.explored[i] ? '1' : '0';
     const p = this.player;
     return {
-      removed, opened, pulled, doors, dead, drops, explored,
-      secret: !!(this.dun.secret && this.dun.secret.open),
-      secretHp: this.secretHp,
+      removed, opened, pulled, doors, unlocked, dead, drops, explored,
+      secrets: this.dun.secrets.filter((s) => s.open).map((s) => s.id),
       keys: p.inv.keys,
       x: Math.round(p.x), y: Math.round(p.y),
     };
@@ -244,12 +241,15 @@ DG.Game = class {
       const l = bySid.get(sid);
       if (l instanceof DG.Obj.Lever) { l.pulled = true; l.done = true; l.t = 1; }
     }
+    for (const sid of fs.unlocked || []) {
+      const d = bySid.get(sid);
+      if (d instanceof DG.Obj.Door) d.locked = false;
+    }
     for (const sid of fs.doors || []) {
       const d = bySid.get(sid);
       if (d instanceof DG.Obj.Door) { d.locked = false; d.target = d.frame = 5; d.setBlocking(false); }
     }
-    if (fs.secret) this.dun.openSecret();
-    if (fs.secretHp !== undefined) this.secretHp = fs.secretHp;
+    for (const id of fs.secrets || []) if (this.dun.secrets[id]) this.dun.openSecret(this.dun.secrets[id]);
     // inimigos derrotados não voltam
     const dead = new Set(fs.dead || []);
     const bossDead = this.bossEntity && dead.has(this.bossEntity.sid);
@@ -271,7 +271,7 @@ DG.Game = class {
     DG.Items.nextId = maxId + 1;
     if (typeof fs.explored === 'string' && fs.explored.length === this.dun.explored.length) {
       for (let i = 0; i < fs.explored.length; i++) this.dun.explored[i] = fs.explored.charCodeAt(i) === 49 ? 1 : 0;
-      for (const r of this.dun.rooms) if (r.x !== undefined && this.dun.explored[this.dun.idx(r.x + 1, r.y + 1)]) r.seen = true;
+      for (const r of this.dun.rooms) if (this.dun.explored[this.dun.idx(r.x + 1, r.y + 1)]) r.seen = true;
     }
     p.inv.keys = fs.keys | 0;
     // volta à posição salva, se ela ainda for livre
@@ -322,11 +322,11 @@ DG.Game = class {
     const s = owner.scale || 1;
     this.projectiles.push(new DG.Projectile({
       x: owner.x + dir.x * 6 * s, y: owner.y - 2 + dir.y * 4, z: 8 * s, vx: dir.x * (o.speed || 110), vy: dir.y * (o.speed || 110),
-      dmg, owner: 'enemy', kind: 'efireball', radius: 3, aoe: 8, life: 3, scale: 1, ownerName: owner.name,
+      dmg, owner: 'enemy', kind: 'efireball', radius: 3, aoe: 8, life: 3, scale: 1, ownerName: owner.name, bolt: o.bolt || null,
     }));
   }
   spawnMinion(type, x, y) {
-    const e = new DG.Enemy(type, x, y, this.floor, false);
+    const e = new DG.Enemy(type, x, y, this.depthAt(x, y), false);
     const b = this.bossEntity;
     const inRoom = !b || this.dun.roomAt(x, y) === this.dun.rooms[b.room];
     if (!inRoom || e.blocked(this, x, y)) {
@@ -378,40 +378,63 @@ DG.Game = class {
   }
 
   damageSecretAt(x, y, dmg, r = 6) {
-    const s = this.dun.secret;
-    if (!s || s.open) return;
-    for (const c of s.cells) {
+    for (const s of this.dun.secrets) {
+      if (s.open) continue;
+      const c = s.cells.find((k) => Math.abs(k[0] * 16 + 8 - x) <= 8 + r && Math.abs(k[1] * 16 + 8 - y) <= 8 + r);
+      if (!c) continue;
       const cx = c[0] * 16 + 8, cy = c[1] * 16 + 8;
-      if (Math.abs(cx - x) <= 8 + r && Math.abs(cy - y) <= 8 + r) {
-        this.secretHp -= dmg;
-        this.shake(1.5, 0.1);
-        DG.Sfx.play('hit');
-        this.fx.burst(cx, cy, 6, ['#c5ccdc', '#8d96ad', '#5c6680'], { speed: 50 });
-        if (this.secretHp <= 0) this.revealSecret('break');
-        else this.fx.text(cx, cy - 6, 'Rachada...', '#c5ccdc', { life: 0.6 });
+      if (s.kind === 'illusion') return this.revealSecret(s);
+      DG.Sfx.play('hit');
+      if (s.kind === 'lever') {
+        this.fx.text(cx, cy - 6, 'Soa oca...', '#c5ccdc', { life: 0.8 });
         return;
+      }
+      s.hp -= dmg;
+      this.shake(1.5, 0.1);
+      this.fx.burst(cx, cy, 6, ['#c5ccdc', '#8d96ad', '#5c6680'], { speed: 50 });
+      if (s.hp <= 0) this.revealSecret(s);
+      else this.fx.text(cx, cy - 6, 'Rachada...', '#c5ccdc', { life: 0.6 });
+      return;
+    }
+  }
+
+  /** Paredes ilusórias: soltam poeira quando o herói está por perto e somem quando ele encosta. */
+  updateIllusions(dt) {
+    const p = this.player, b = p.box();
+    const touch = { x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 };
+    for (const s of this.dun.secrets) {
+      if (s.open || s.kind !== 'illusion') continue;
+      for (const c of s.cells) {
+        const x = c[0] * 16, y = c[1] * 16;
+        if (DG.dist(x + 8, y + 8, p.x, p.y) > 110) continue;
+        if (DG.rectsOverlap(touch, { x, y, w: 16, h: 16 })) {
+          this.revealSecret(s);
+          break;
+        }
+        if (DG.rand.chance(dt * 1.5)) this.fx.spawn({ x: x + DG.rand.range(1, 15), y: y + DG.rand.range(4, 14), z: 0, vx: 0, vy: 9, vz: 0, g: 0, life: 0.9, color: '#c5ccdc', size: 1 });
       }
     }
   }
 
-  revealSecret(how) {
-    if (!this.dun.openSecret()) return;
-    for (const c of this.dun.secret.cells) {
+  revealSecret(s) {
+    if (!this.dun.openSecret(s)) return;
+    for (const c of s.cells) {
       this.fx.smoke(c[0] * 16 + 8, c[1] * 16 + 8, 8, { alpha: 0.6, maxF: 3, minF: 0 });
       this.fx.burst(c[0] * 16 + 8, c[1] * 16 + 8, 14, ['#c5ccdc', '#8d96ad', '#5c6680'], { speed: 80 });
     }
     this.shake(3, 0.3);
     DG.Sfx.play('secret');
     this.player.stats.secrets++;
-    this.message(how === 'lever' ? 'Uma passagem secreta se abriu ao longe!' : 'Você descobriu uma passagem secreta!', '#ffe14a');
-    const r = this.dun.rooms[this.dun.secret.room];
-    r.revealed = true;
-    for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (this.dun.inBounds(x, y)) this.dun.explored[this.dun.idx(x, y)] = 1;
-    for (const c of this.dun.secret.cells) this.dun.explored[this.dun.idx(c[0], c[1])] = 1;
+    const found = this.dun.secrets.filter((k) => k.open).length;
+    this.message(`${s.kind === 'lever' ? 'Uma passagem secreta se abriu ao longe!' : 'Você descobriu uma passagem secreta!'} (${found}/${this.dun.secrets.length})`, '#ffe14a');
+    // o túnel e as salas secretas ligadas a ele aparecem no mapa
+    const mark = (x0, y0, x1, y1) => { for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) this.dun.explored[this.dun.idx(x, y)] = 1; };
+    for (const c of s.path) mark(c[0], c[1], c[0], c[1]);
+    for (const r of [this.dun.rooms[s.a], this.dun.rooms[s.b]]) if (r.secret) mark(r.x, r.y, r.x + r.w - 1, r.y + r.h - 1);
   }
 
   dropLoot(source, x, y, burst = false) {
-    const list = DG.Items.roll(source, this.floor, this.player.clsId);
+    const list = DG.Items.roll(source, this.depthAt(x, y), this.player.clsId);
     for (const l of list) {
       const a = DG.rand.range(0, Math.PI * 2), s = DG.rand.range(burst ? 30 : 15, burst ? 70 : 45);
       this.objects.push(new DG.Obj.Pickup({ ...l, x, y, z: 4, vz: DG.rand.range(60, 110), vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.7 }));
@@ -521,6 +544,7 @@ DG.Game = class {
     p.x = this.startPos.x;
     p.y = this.startPos.y;
     p.invuln = 2.5;
+    p.cure();
     p.kx = p.ky = 0;
     p.deathHandled = false;
     this.projectiles = [];
@@ -542,7 +566,7 @@ DG.Game = class {
     }
     this.boss = null;
     this.bossDoorPending = false;
-    for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; o.open(); }
+    for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; if (!o.locked) o.open(); }
     this.snapCamera();
     this.state = 'playing';
     this.message(lost > 0 ? `Você renasceu e perdeu ${lost} de ouro.` : 'Você renasceu.', '#ff9a9a');
@@ -565,7 +589,7 @@ DG.Game = class {
       this.transT += dt;
       if (this.transT > 2.2 || (this.transT > 0.6 && (I.anyKeyPressed() || I.mouse.clicked))) {
         this.state = 'playing';
-        this.banner = { title: 'Andar ' + this.floor, sub: DG.FLOOR_NAMES[this.floor], t: 0, dur: 2.5 };
+        this.banner = { title: 'Andar ' + this.floor, sub: DG.LAYOUTS[this.floor].name, t: 0, dur: 2.5 };
         I.endFrame();
       }
       return;
@@ -584,6 +608,11 @@ DG.Game = class {
     const m = this.mouseUI();
     if (this.hudRects) for (const r of this.hudRects) if (DG.UI.inRect(m.x, m.y, r.x, r.y, r.w, r.h)) this.uiBlocksMouse = true;
     this.updateWorld(dt, true);
+    this.autosaveT -= dt;
+    if (this.autosaveT <= 0 && this.state === 'playing' && this.player.alive) {
+      this.autosaveT = DG.AUTOSAVE_EVERY;
+      this.save();
+    }
     if (this.victoryT !== undefined && this.victoryT !== null) {
       this.victoryT -= dt;
       if (this.victoryT <= 0) {
@@ -613,7 +642,9 @@ DG.Game = class {
     this.separateEnemies();
     this.enemies = this.enemies.filter((e) => !e.remove);
 
-    for (const o of this.objects) if (o.update) o.update(dt, this);
+    // tochas, braseiros e armadilhas fora da tela não precisam rodar (há centenas por andar)
+    const far = Math.max(480, this.viewW);
+    for (const o of this.objects) if (o.update && !(o.ambient && DG.dist(o.x, o.y, p.x, p.y) > far)) o.update(dt, this);
     this.objects = this.objects.filter((o) => !o.removed);
 
     for (const pr of this.projectiles) pr.update(dt, this);
@@ -629,6 +660,7 @@ DG.Game = class {
     if (active) {
       this.updateVision();
       this.dun.explore(p.x, p.y - 4, 1);
+      this.updateIllusions(dt);
       this.updateInteract();
       this.updateBossDoor();
     }
@@ -761,12 +793,11 @@ DG.Game = class {
     this.cam.y = mh <= this.viewH ? (mh - this.viewH) / 2 : DG.clamp(this.cam.y, 0, mh - this.viewH);
   }
 
-  /** Fundo da tela inicial: uma masmorra gerada, vista em panorâmica lenta. */
+  /** Fundo da tela inicial: um dos andares, visto em panorâmica lenta. */
   setupTitleBackdrop() {
-    const seed = (Math.random() * 1e9) | 0;
-    const data = DG.Generator.generate(4, seed);
-    this.dun = new DG.Dungeon(data);
-    const spawns = DG.Populate.run(this.dun, 4, new DG.RNG(seed));
+    const floor = (this.floor = DG.rand.int(1, DG.FINAL_FLOOR));
+    this.dun = new DG.Dungeon(DG.Generator.build(floor));
+    const spawns = DG.Populate.run(this.dun, floor, new DG.RNG(this.dun.seed));
     this.objects = [];
     this.enemies = [];
     this.projectiles = [];
@@ -783,11 +814,11 @@ DG.Game = class {
     this.shakeT = this.flashT = 0;
     this.buildObjects(spawns.objects.filter((o) => o.kind !== 'arrowTrap'));
     for (const d of this.dun.doors) this.objects.push(new DG.Obj.Door(d, this));
-    for (const e of spawns.enemies.slice(0, 18)) this.enemies.push(new DG.Enemy(e.type, e.x, e.y, 4, e.elite));
+    for (const e of spawns.enemies) this.enemies.push(new DG.Enemy(e.type, e.x, e.y, e.depth, e.elite));
     this.player = null;
     this.dun.render();
     this.dun.explored.fill(1);
-    this.titleRoute = this.dun.rooms.map((r) => ({ x: (r.cx + 1) * 16, y: (r.cy + 1) * 16 }));
+    this.titleRoute = this.dun.rooms.filter((r) => !r.secret).map((r) => ({ x: (r.cx + 1) * 16, y: (r.cy + 1) * 16 }));
     this.titleIdx = 0;
     this.cam.x = this.titleRoute[0].x - this.viewW / 2;
     this.cam.y = this.titleRoute[0].y - this.viewH / 2;
@@ -919,12 +950,18 @@ DG.Game = class {
     v.globalAlpha = 1;
   }
 
+  /**
+   * Com o herói em jogo, tudo o que ele enxerga fica claro até onde a vista alcança (só uma penumbra leve e
+   * uniforme, que as tochas desfazem); quem escurece o resto é a névoa. Sem herói (tela inicial), a masmorra
+   * fica escura e só as luzes aparecem.
+   */
   renderLighting(cx, cy) {
+    const fov = this.fovActive();
     const d = this.dctx;
     const W = this.dark.width, H = this.dark.height;
     d.globalCompositeOperation = 'source-over';
     d.clearRect(0, 0, W, H);
-    d.fillStyle = `rgba(6,4,14,${this.darkness})`;
+    d.fillStyle = `rgba(6,4,14,${fov ? this.gloom : this.darkness})`;
     d.fillRect(0, 0, W, H);
     d.globalCompositeOperation = 'destination-out';
     const hole = (x, y, r, strength = 1) => {
@@ -937,7 +974,6 @@ DG.Game = class {
       d.fillStyle = g;
       d.fillRect(px - r, py - r, r * 2, r * 2);
     };
-    if (this.player) hole(this.player.x, this.player.y - 8, 96 + Math.sin(this.time * 3) * 2, 1);
     for (const l of this.lights) hole(l.x, l.y, l.r, 0.85);
     for (const l of this.timedLights) hole(l.x, l.y, l.r * (l.life / l.life0), 0.9);
     for (const p of this.projectiles) if (p.kind !== 'arrow') hole(p.x, p.y - p.z, 22 * p.scale, 0.7);
@@ -955,7 +991,7 @@ DG.Game = class {
       d.fillStyle = g;
       d.fillRect(px - r, py - r, r * 2, r * 2);
     }
-    if (this.fovActive()) this.renderFog(cx, cy);
+    if (fov) this.renderFog(cx, cy);
   }
 
   /** Campo de visão ligado (há herói num andar e a visão já foi calculada)? */
@@ -986,13 +1022,15 @@ DG.Game = class {
   /** Névoa: preto onde nunca foi visto, escuro onde já foi visto, livre no campo de visão. */
   renderFog(cx, cy) {
     const f = this.fctx, dun = this.dun;
+    cx -= DG.FOG_PAD;
+    cy -= DG.FOG_PAD;
     const W = this.fog.width, H = this.fog.height;
     f.globalCompositeOperation = 'source-over';
     f.clearRect(0, 0, W, H);
     f.fillStyle = '#05040b';
     f.fillRect(0, 0, W, H);
     f.globalCompositeOperation = 'destination-out';
-    f.fillStyle = 'rgba(0,0,0,0.38)';
+    f.fillStyle = 'rgba(0,0,0,0.24)'; // quanto aparece do que já foi visto, mas está fora da vista
     const x0 = Math.max(0, Math.floor(cx / 16)), y0 = Math.max(0, Math.floor(cy / 16));
     const x1 = Math.min(dun.W - 1, Math.floor((cx + W) / 16)), y1 = Math.min(dun.H - 1, Math.floor((cy + H) / 16));
     for (let y = y0; y <= y1; y++) {
@@ -1011,7 +1049,13 @@ DG.Game = class {
     const d = this.dctx;
     d.globalCompositeOperation = 'source-over';
     d.filter = 'blur(1px)'; // bordas da sombra levemente suaves
-    d.drawImage(this.fog, 0, 0);
+    d.drawImage(this.fog, -DG.FOG_PAD, -DG.FOG_PAD);
     d.filter = 'none';
+    // o desfoque vaza 1 px por trás das paredes: não pode denunciar os túneis secretos
+    d.fillStyle = '#05040b';
+    for (const s of dun.secrets) {
+      if (s.open) continue;
+      for (const [x, y] of s.hide) if (!dun.explored[dun.idx(x, y)]) d.fillRect(x * 16 - cx - DG.FOG_PAD, y * 16 - cy - DG.FOG_PAD, 16, 16);
+    }
   }
 };

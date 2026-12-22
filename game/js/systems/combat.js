@@ -50,6 +50,7 @@ DG.Combat = {
     game.shake(2.5, 0.18);
     game.flashScreen('#a00010', 0.12);
     DG.Sfx.play('hurt');
+    if (opts.effect && !blocked) p.afflict(game, opts.effect, dmg);
     if (p.state === 'normal') {
       p.state = 'hurt';
       p.stateT = 0;

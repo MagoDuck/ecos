@@ -13,6 +13,9 @@ DG.Player = class extends DG.Actor {
     this.stateT = 0;
     this.invuln = 0;
     this.regenT = 0;
+    this.chillT = 0; // lentidão (Rato Gélido)
+    this.poisonT = 0; // veneno (Rato da Peste)
+    this.poisonDmg = 0;
     this.lives = 3;
     this.stats = { kills: 0, gold: 0, chests: 0, secrets: 0, bosses: 0, time: 0, deaths: 0, damage: 0 };
     this.hw = 4;
@@ -61,6 +64,26 @@ DG.Player = class extends DG.Actor {
     }
   }
 
+  get moveSpeed() {
+    return this.speed * (this.chillT > 0 ? 0.6 : 1);
+  }
+
+  /** Efeito de um golpe: 'chill' deixa lento, 'poison' tira vida aos poucos (mas nunca mata). */
+  afflict(game, effect, dmg) {
+    if (effect === 'chill') {
+      if (this.chillT <= 0) game.fx.text(this.x, this.y - 34, 'Congelado!', '#8fd0ff');
+      this.chillT = 2;
+    } else if (effect === 'poison') {
+      if (this.poisonT <= 0) game.fx.text(this.x, this.y - 34, 'Envenenado!', '#b6ff5a');
+      this.poisonT = 4;
+      this.poisonDmg = Math.max(1, Math.round(dmg * 0.6));
+    }
+  }
+  cure() {
+    this.chillT = this.poisonT = 0;
+    this.tint = null;
+  }
+
   get alive() {
     return this.state !== 'dead';
   }
@@ -106,6 +129,17 @@ DG.Player = class extends DG.Actor {
     }
     this.stats.time += dt;
     this.mp = Math.min(this.maxMp, this.mp + this.mregen * dt);
+    if (this.chillT > 0) this.chillT -= dt;
+    if (this.poisonT > 0) {
+      const tick = Math.ceil(this.poisonT);
+      this.poisonT -= dt;
+      if (Math.ceil(Math.max(0, this.poisonT)) < tick && this.hp > 1) {
+        const lost = Math.min(this.poisonDmg, Math.ceil(this.hp) - 1);
+        this.hp -= lost;
+        game.fx.text(this.x, this.y - 24, '-' + lost, '#b6ff5a');
+      }
+    }
+    this.tint = this.poisonT > 0 ? 'rgba(130,220,40,0.35)' : this.chillT > 0 ? 'rgba(70,150,255,0.4)' : null;
     if (this.regenT > 0) {
       this.regenT -= dt;
       this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.05 * dt);
@@ -133,7 +167,7 @@ DG.Player = class extends DG.Actor {
       case 'normal':
         if (moving) {
           this.setFacing(mv.x, mv.y);
-          this.moveBy(game, mv.x * this.speed * dt, mv.y * this.speed * dt);
+          this.moveBy(game, mv.x * this.moveSpeed * dt, mv.y * this.moveSpeed * dt);
           this.play('Walk', 10);
           if (DG.rand.chance(dt * 4)) game.fx.smoke(this.x, this.y - 1, 1, { alpha: 0.18, minF: 2, maxF: 3, life: 0.5 });
         } else this.play('Idle', 6);
@@ -145,7 +179,7 @@ DG.Player = class extends DG.Actor {
 
       case 'attack': {
         const a = this.cls.attack;
-        if (moving) this.moveBy(game, mv.x * this.speed * 0.35 * dt, mv.y * this.speed * 0.35 * dt);
+        if (moving) this.moveBy(game, mv.x * this.moveSpeed * 0.35 * dt, mv.y * this.moveSpeed * 0.35 * dt);
         this.play('Attack');
         this.fps = 4 / a.dur;
         if (!this.fired && this.stateT >= a.dur * 0.45) {
@@ -180,7 +214,7 @@ DG.Player = class extends DG.Actor {
         const dirs = [[0, 1], [-1, 0], [0, -1], [1, 0]];
         const d = dirs[Math.floor(this.stateT * 16) % 4];
         this.setFacing(d[0], d[1]);
-        if (moving) this.moveBy(game, mv.x * this.speed * 0.5 * dt, mv.y * this.speed * 0.5 * dt);
+        if (moving) this.moveBy(game, mv.x * this.moveSpeed * 0.5 * dt, mv.y * this.moveSpeed * 0.5 * dt);
         if (this.stateT >= 0.36) {
           this.state = 'normal';
           this.setFacing(this.spinFace.x, this.spinFace.y);
@@ -351,13 +385,14 @@ DG.Player = class extends DG.Actor {
         this.hp = this.maxHp;
         this.mp = this.maxMp;
         this.regenT = 6;
+        this.cure();
         game.fx.text(this.x, this.y - 26, 'Revigorado!', '#7dff7d');
         break;
       case 'scroll': {
         let n = 0;
         for (const e of game.enemies) {
           if (e.dead || DG.dist(this.x, this.y, e.x, e.y) > 150 || (e.boss && e.state === 'dormant')) continue;
-          DG.Combat.hitEnemy(game, e, this.atk * 3 + 10 * game.floor, { kx: 0, ky: 0, fire: true });
+          DG.Combat.hitEnemy(game, e, this.atk * 3 + 10 * game.depthAt(this.x, this.y), { kx: 0, ky: 0, fire: true });
           game.fx.burst(e.cx, e.cy, 10, ['#ff9f1c', '#ffd23f', '#ff5a1f']);
           n++;
         }

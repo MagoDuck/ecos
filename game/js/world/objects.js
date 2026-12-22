@@ -151,7 +151,7 @@ DG.Obj.Door = class {
     dun.flowTimer = 0;
   }
   get prompt() {
-    if (this.locked) return this.game.player.inv.keys > 0 ? 'Destrancar' : 'Trancada: precisa de chave';
+    if (this.locked) return this.game.player.inv.keys > 0 ? 'Destrancar' : this.bossDoor ? 'Porta do chefe: precisa da chave' : 'Trancada: precisa de chave';
     return null;
   }
   interactRange() {
@@ -222,7 +222,8 @@ DG.Obj.Spikes = class {
     this.phase = o.phase || 0;
     this.layer = 'floor';
     this.img = DG.Assets.get(DG.PATH.anim.spikes);
-    this.dmg = 5 + game.floor * 2.5;
+    this.ambient = true;
+    this.dmg = 5 + game.depthAt(o.x, o.y) * 2.5;
     this.frame = 0;
     this.wasUp = false;
   }
@@ -258,7 +259,8 @@ DG.Obj.FireTrap = class {
     this.layer = 'sort';
     this.grate = DG.Assets.obj('Other', 12);
     this.img = DG.Assets.get(DG.PATH.anim.fire);
-    this.dmg = 7 + game.floor * 3;
+    this.ambient = true;
+    this.dmg = 7 + game.depthAt(o.x, o.y) * 3;
     this.active = false;
   }
   get sortY() {
@@ -293,7 +295,8 @@ DG.Obj.ArrowTrap = class {
     Object.assign(this, { x: o.x, y: o.y, dx: o.dx, dy: o.dy, phase: o.phase || 0 });
     this.layer = 'wall';
     this.period = 2.6;
-    this.dmg = 5 + game.floor * 2.2;
+    this.ambient = true;
+    this.dmg = 5 + game.depthAt(o.x, o.y) * 2.2;
     this.lastCycle = -1;
   }
   update(dt, game) {
@@ -318,6 +321,7 @@ DG.Obj.Torch = class {
     this.x = o.x;
     this.y = o.y;
     this.layer = 'wall';
+    this.ambient = true;
     this.img = DG.Assets.obj('Torches', 1);
     this.seed = DG.rand.range(0, 10);
   }
@@ -335,6 +339,7 @@ DG.Obj.Brazier = class {
     this.x = o.x;
     this.y = o.y;
     this.layer = 'sort';
+    this.ambient = true;
     this.base = DG.Assets.obj('Other', 9);
     this.fire = DG.Assets.get(DG.PATH.anim.fire);
     this.solidBox = { x: this.x - 6, y: this.y - 7, w: 12, h: 7 };
@@ -357,6 +362,7 @@ DG.Obj.Lever = class {
   constructor(o) {
     this.x = o.x;
     this.y = o.y;
+    this.secret = o.secret; // passagem que esta alavanca abre
     this.layer = 'wall';
     this.img = DG.Assets.get(DG.PATH.anim.lever);
     this.pulled = false;
@@ -379,7 +385,7 @@ DG.Obj.Lever = class {
     this.t += dt;
     if (!this.done && this.t > 0.35) {
       this.done = true;
-      game.revealSecret('lever');
+      game.revealSecret(game.dun.secrets[this.secret]);
     }
   }
   draw(ctx) {

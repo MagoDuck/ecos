@@ -4,7 +4,7 @@ DG.Projectile = class {
   constructor(o) {
     Object.assign(this, {
       vx: 0, vy: 0, z: 9, dmg: 1, owner: 'player', kind: 'arrow', radius: 3, pierce: 0, aoe: 0,
-      life: 1.2, scale: 1, dead: false, knock: 90, meteor: false, big: false,
+      life: 1.2, scale: 1, bolt: null, dead: false, knock: 90, meteor: false, big: false,
     }, o);
     this.hit = new Set();
     this.t = 0;
@@ -57,9 +57,16 @@ DG.Projectile = class {
       }
     }
     if (this.kind !== 'arrow' && DG.rand.chance(0.7)) {
-      const col = this.owner === 'player' ? ['#ffd23f', '#ff9f1c', '#ff5a1f'] : ['#b6ff5a', '#7ad13b', '#ffe36e'];
+      const col = this.owner === 'player' ? ['#ffd23f', '#ff9f1c', '#ff5a1f'] : this.enemyLook().spark;
       game.fx.spawn({ x: this.x + DG.rand.range(-1, 1), y: this.y, z: this.z, vx: -this.vx * 0.1, vy: -this.vy * 0.1, vz: 0, g: 0, life: 0.25 * this.scale, color: DG.rand.pick(col), size: this.scale > 1 ? 2 : 1 });
     }
+  }
+
+  /** Cores do tiro inimigo: verde (padrão) ou azul (Xamã da Tempestade). */
+  enemyLook() {
+    return this.bolt === 'blue'
+      ? { spark: ['#8fd0ff', '#3f8cff', '#e0f4ff'], smoke: '#6aa8e0', light: 'b', glow: '#5ab0ff', tint: 'rgba(60,150,255,0.6)' }
+      : { spark: ['#b6ff5a', '#7ad13b', '#ffe36e'], smoke: '#9bd36a', light: 'g', glow: '#9bff5a', tint: 'rgba(120,255,80,0.55)' };
   }
 
   finish(game, expired) {
@@ -67,10 +74,11 @@ DG.Projectile = class {
     this.dead = true;
     if (this.aoe) {
       const enemyShot = this.owner !== 'player';
-      const col = enemyShot ? ['#b6ff5a', '#7ad13b', '#ffe36e'] : ['#ffd23f', '#ff9f1c', '#ff5a1f', '#fff1a8'];
+      const look = this.enemyLook();
+      const col = enemyShot ? look.spark : ['#ffd23f', '#ff9f1c', '#ff5a1f', '#fff1a8'];
       game.fx.burst(this.x, this.y, this.meteor ? 40 : 12, col, { z: this.z, speed: this.meteor ? 120 : 60 });
-      game.fx.smoke(this.x, this.y, this.meteor ? 8 : 3, { alpha: 0.4, tint: enemyShot ? '#9bd36a' : '#ffb347' });
-      game.addLight(this.x, this.y, this.aoe * 2.2, 0.25, enemyShot ? 'g' : 'o');
+      game.fx.smoke(this.x, this.y, this.meteor ? 8 : 3, { alpha: 0.4, tint: enemyShot ? look.smoke : '#ffb347' });
+      game.addLight(this.x, this.y, this.aoe * 2.2, 0.25, enemyShot ? look.light : 'o');
       if (this.meteor) game.shake(3, 0.25);
       DG.Sfx.play('fire');
       if (enemyShot) {
@@ -117,12 +125,12 @@ DG.Projectile = class {
       const img = DG.Assets.get(this.kind === 'efireball' ? DG.PATH.fx.efireball : DG.PATH.fx.fireball);
       const s = this.scale;
       ctx.globalAlpha = 0.35;
-      ctx.fillStyle = this.owner === 'player' ? '#ff9f1c' : '#9bff5a';
+      ctx.fillStyle = this.owner === 'player' ? '#ff9f1c' : this.enemyLook().glow;
       ctx.beginPath();
       ctx.arc(x, y, 3.5 * s, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      const src = this.owner !== 'player' ? DG.Gfx.tinted(img, 'rgba(120,255,80,0.55)') : img;
+      const src = this.owner !== 'player' ? DG.Gfx.tinted(img, this.enemyLook().tint) : img;
       ctx.drawImage(src, DG.snap(x - 2 * s), DG.snap(y - 2 * s), 4 * s, 4 * s);
       // sombra
       ctx.globalAlpha = 0.3;

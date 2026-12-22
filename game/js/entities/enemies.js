@@ -11,21 +11,44 @@ DG.ENEMY_TYPES = {
   shaman: { id: 'shaman', name: 'Xamã Goblin', sprite: DG.PATH.enemies.shaman, hp: 30, dmg: 9, def: 1, speed: 36, range: 110, detect: 150, cd: 2.0, windup: 0.45, xp: 15, behavior: 'caster', radius: 6, loot: 'enemy', bloodColor: ['#5aa02c', '#3d7a1c'] },
 };
 
+/*
+ * Variantes: usam os sprites de um inimigo base com outra cor, mas são monstros próprios (nome, atributos e truque).
+ * O que não é dito aqui vem do inimigo base. from: profundidade (1 a 9) em que começam a aparecer.
+ * Truques: effect (o golpe deixa lento ou envenena), blast (explode ao morrer), heavy (quase não é empurrado),
+ * shots (tiros em leque), heals (cura os aliados por perto).
+ */
+DG.ENEMY_VARIANTS = {
+  iceRat: { base: 'rat', from: 1, name: 'Rato Gélido', color: '#2f7dff', hp: 17, dmg: 4, speed: 56, xp: 6, effect: 'chill', bloodColor: ['#8fd0ff', '#3f8cff'] },
+  plagueRat: { base: 'rat', from: 3, name: 'Rato da Peste', color: '#8fd400', hp: 15, dmg: 3, speed: 64, xp: 7, effect: 'poison', bloodColor: ['#b6ff5a', '#6a9a10'] },
+  shadowGoblin: { base: 'goblin', from: 2, name: 'Goblin Sombrio', color: '#8a3dff', hp: 19, dmg: 9, def: 0, speed: 62, detect: 85, cd: 0.8, windup: 0.22, xp: 11, bloodColor: ['#a86aff', '#5a2aa0'] },
+  bombGoblin: { base: 'goblin', from: 4, name: 'Goblin Explosivo', color: '#ff7a00', hp: 22, dmg: 6, speed: 50, xp: 11, blast: 12, bloodColor: ['#ffd23f', '#ff7a1c'] },
+  stoneOrc: { base: 'orc', from: 5, name: 'Orc de Pedra', color: '#8b8f98', hp: 82, dmg: 13, def: 9, speed: 25, cd: 1.7, windup: 0.55, xp: 24, heavy: true, bloodColor: ['#c5ccdc', '#5c6680'] },
+  goldOrc: { base: 'orc', from: 6, name: 'Orc Dourado', color: '#e8b400', hp: 42, dmg: 12, def: 1, speed: 54, cd: 0.9, windup: 0.28, xp: 21, bloodColor: ['#ffe14a', '#b07a10'] },
+  stormShaman: { base: 'shaman', from: 5, name: 'Xamã da Tempestade', color: '#00a8ff', hp: 28, dmg: 7, cd: 2.4, windup: 0.55, xp: 20, shots: 3, bolt: 'blue', bloodColor: ['#8fd0ff', '#3f8cff'] },
+  healerShaman: { base: 'shaman', from: 7, name: 'Xamã Curandeiro', color: '#ff5fb8', hp: 36, dmg: 6, cd: 2.6, xp: 22, heals: 0.25, bloodColor: ['#ffa0d8', '#c03a8a'] },
+};
+for (const id in DG.ENEMY_VARIANTS) {
+  const v = DG.ENEMY_VARIANTS[id];
+  DG.ENEMY_TYPES[id] = { ...DG.ENEMY_TYPES[v.base], ...v, id };
+}
+
 DG.Enemy = class extends DG.Actor {
-  constructor(type, x, y, floor, elite = false) {
+  /** depth: profundidade da sala (1 a 9), que define a força do inimigo. */
+  constructor(type, x, y, depth, elite = false) {
     super(x, y);
     const d = (this.def0 = DG.ENEMY_TYPES[type]);
     this.type = type;
-    const hpM = 1 + 0.32 * (floor - 1), dmgM = 1 + 0.17 * (floor - 1);
+    this.depth = depth;
+    const hpM = 1 + 0.32 * (depth - 1), dmgM = 1 + 0.17 * (depth - 1);
     this.elite = elite;
     this.maxHp = Math.round(d.hp * hpM * (elite ? 2.3 : 1));
     this.hp = this.maxHp;
     this.dmg = d.dmg * dmgM * (elite ? 1.35 : 1);
-    this.def = d.def + Math.floor(floor / 2) + (elite ? 2 : 0);
+    this.def = d.def + Math.floor(depth / 2) + (elite ? 2 : 0);
     this.speed = d.speed * (elite ? 1.1 : 1) * DG.rand.range(0.92, 1.08);
-    this.xp = Math.round(d.xp * (1 + 0.2 * (floor - 1)) * (elite ? 2.5 : 1));
+    this.xp = Math.round(d.xp * (1 + 0.2 * (depth - 1)) * (elite ? 2.5 : 1));
     this.name = (elite ? 'Elite: ' : '') + d.name;
-    this.level = floor + (elite ? 2 : 0);
+    this.level = depth + (elite ? 2 : 0);
     this.radius = d.radius;
     this.bloodColor = d.bloodColor;
     this.state = 'idle';
@@ -43,7 +66,9 @@ DG.Enemy = class extends DG.Actor {
     this.deathT = 0;
     this.remove = false;
     this.wobble = DG.rand.range(0, 10);
-    if (elite) this.tint = 'rgba(255,60,40,0.38)';
+    this.recolor = d.color || null;
+    // nas variantes o véu da elite é leve, para a cor delas continuar reconhecível
+    if (elite) this.tint = d.color ? 'rgba(255,60,40,0.14)' : 'rgba(255,60,40,0.38)';
     this.dir = 'D';
   }
 
@@ -54,7 +79,7 @@ DG.Enemy = class extends DG.Actor {
   takeHit(game, dmg, kx, ky) {
     this.hp -= dmg;
     this.flash = 0.15;
-    const resist = this.boss ? 0.15 : this.elite ? 0.6 : 1;
+    const resist = this.boss ? 0.15 : this.def0.heavy ? 0.25 : this.elite ? 0.6 : 1;
     this.kx += kx * resist;
     this.ky += ky * resist;
     if (!this.boss) {
@@ -80,6 +105,13 @@ DG.Enemy = class extends DG.Actor {
     this.hp = 0;
     this.deathT = 0;
     this.animT = 0;
+    if (this.def0.blast) {
+      const dmg = this.dmg * (this.def0.blast / this.def0.dmg);
+      game.addHazard({ type: 'ring', x: this.x, y: this.y - 4, r: 4, maxR: 46, speed: 95, dmg, color: '#ff9f1c', owner: this.name, delay: 0.3 });
+      game.fx.burst(this.x, this.y - 6, 24, ['#ffd23f', '#ff9f1c', '#ff5a1f'], { speed: 90 });
+      game.addLight(this.x, this.y - 6, 60, 0.5, 'o');
+      DG.Sfx.play('fire');
+    }
     game.onEnemyKilled(this);
   }
 
@@ -152,6 +184,8 @@ DG.Enemy = class extends DG.Actor {
             break;
           }
         } else this.lostT = 0;
+
+        if (d.heals && this.specialCd <= 0) this.healAllies(game);
 
         let mv = null;
         if (d.behavior === 'caster' && this.hasLos) {
@@ -238,6 +272,20 @@ DG.Enemy = class extends DG.Actor {
     }
   }
 
+  /** Curandeiro: recupera parte da vida dos aliados feridos por perto (não de si mesmo nem do chefe). */
+  healAllies(game) {
+    let healed = false;
+    for (const e of game.enemies) {
+      if (e === this || e.dead || e.boss || e.hp >= e.maxHp || DG.dist(e.x, e.y, this.x, this.y) > 95) continue;
+      const h = Math.min(e.maxHp - e.hp, Math.round(e.maxHp * this.def0.heals));
+      e.hp += h;
+      game.fx.text(e.x, e.y - 22, '+' + h, '#ff9ad8');
+      game.fx.burst(e.cx, e.cy, 6, ['#ff9ad8', '#ffd0ee'], { speed: 30 });
+      healed = true;
+    }
+    this.specialCd = healed ? 5 : 1;
+  }
+
   startAttack(p) {
     this.state = 'attack';
     this.stateT = 0;
@@ -250,7 +298,11 @@ DG.Enemy = class extends DG.Actor {
     const d = this.def0;
     if (d.behavior === 'caster') {
       const n = DG.norm(p.cx - this.cx, p.cy - this.cy);
-      game.spawnEnemyFireball(this, n, this.dmg, { speed: 105 + game.floor * 4 });
+      const shots = d.shots || 1, a0 = Math.atan2(n.y, n.x);
+      for (let k = 0; k < shots; k++) {
+        const a = a0 + (k - (shots - 1) / 2) * 0.28;
+        game.spawnEnemyFireball(this, { x: Math.cos(a), y: Math.sin(a) }, this.dmg, { speed: 105 + this.depth * 4, bolt: d.bolt });
+      }
       DG.Sfx.play('fire');
       return;
     }
@@ -258,7 +310,7 @@ DG.Enemy = class extends DG.Actor {
     const dist = DG.dist(this.cx, this.cy, p.cx, p.cy);
     if (dist <= d.range + 9 && p.alive) {
       const n = DG.norm(p.x - this.x, p.y - this.y);
-      DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.name });
+      DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.name, effect: d.effect });
     }
   }
 
@@ -268,6 +320,15 @@ DG.Enemy = class extends DG.Actor {
       const a = this.deathT > 0.75 ? Math.max(0, 1 - (this.deathT - 0.75) * 4) : 1;
       this.drawSprite(ctx, this.spriteBase, { anim: 'Death', frame: f, alpha: a });
       return;
+    }
+    if (this.elite) {
+      // aura no chão: distingue as elites, seja qual for a cor do monstro
+      ctx.globalAlpha = 0.3 + 0.12 * Math.sin(this.wobble + this.animT * 4);
+      ctx.fillStyle = '#ff3c28';
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - 1, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
     }
     if (this.state === 'windupCharge') {
       ctx.globalAlpha = 0.25;

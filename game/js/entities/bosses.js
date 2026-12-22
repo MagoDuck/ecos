@@ -1,12 +1,12 @@
 'use strict';
 /*
- * Chefes (andares 3, 6 e 9). Usam os sprites dos inimigos em escala inteira 2x (sem distorção),
+ * Chefes (um no fim de cada andar). Usam os sprites dos inimigos em escala inteira 2x (sem distorção),
  * com fases de combate, ataques especiais telegrafados e invocações.
  */
 DG.BOSSES = {
-  3: { id: 'ratking', base: 'rat', name: 'Rei Rato', title: 'Senhor dos Esgotos', hp: 460, dmg: 12, def: 3, speed: 58, xp: 260, radius: 11, tint: 'rgba(255,210,80,0.22)', phases: [0.5] },
-  6: { id: 'warlord', base: 'orc', name: 'Grukk, o Senhor da Guerra', title: 'Flagelo das Profundezas', hp: 1150, dmg: 22, def: 8, speed: 44, xp: 650, radius: 12, tint: 'rgba(200,40,40,0.25)', phases: [0.6, 0.3] },
-  9: { id: 'archshaman', base: 'shaman', name: 'Xamã Ancião Vorh', title: 'Guardião do Abismo', hp: 1750, dmg: 20, def: 10, speed: 40, xp: 1300, radius: 12, tint: 'rgba(130,60,255,0.28)', phases: [0.6, 0.3] },
+  1: { id: 'ratking', base: 'rat', name: 'Rei Rato', title: 'Senhor dos Esgotos', hp: 460, dmg: 12, def: 3, speed: 58, xp: 260, radius: 11, tint: 'rgba(255,210,80,0.22)', phases: [0.5] },
+  2: { id: 'warlord', base: 'orc', name: 'Grukk, o Senhor da Guerra', title: 'Flagelo das Profundezas', hp: 1150, dmg: 22, def: 8, speed: 44, xp: 650, radius: 12, tint: 'rgba(200,40,40,0.25)', phases: [0.6, 0.3] },
+  3: { id: 'archshaman', base: 'shaman', name: 'Xamã Ancião Vorh', title: 'Guardião do Abismo', hp: 1750, dmg: 20, def: 10, speed: 40, xp: 1300, radius: 12, tint: 'rgba(130,60,255,0.28)', phases: [0.6, 0.3] },
 };
 
 DG.Boss = class extends DG.Enemy {
@@ -27,7 +27,7 @@ DG.Boss = class extends DG.Enemy {
     this.xp = b.xp;
     this.radius = b.radius;
     this.tint = b.tint;
-    this.level = floor + 3;
+    this.level = floor * 3 + 3;
     this.room = room;
     this.state = 'dormant';
     this.phase = 1;

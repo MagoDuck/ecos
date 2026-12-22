@@ -61,26 +61,31 @@ DG.Tiles = {
     return this.FLOOR;
   },
 
-  /** Pré-renderiza o mapa inteiro num canvas (redesenhado só quando o mapa muda). */
-  render(dun) {
-    const c = dun.canvas || document.createElement('canvas');
-    c.width = dun.W * 16;
-    c.height = dun.H * 16;
+  /** Pré-renderiza o mapa num canvas: inteiro na primeira vez, depois só o retângulo de tiles pedido. */
+  render(dun, x0 = 0, y0 = 0, x1 = dun.W - 1, y1 = dun.H - 1) {
+    let c = dun.canvas;
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = dun.W * 16;
+      c.height = dun.H * 16;
+    }
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#100d18';
-    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillRect(x0 * 16, y0 * 16, (x1 - x0 + 1) * 16, (y1 - y0 + 1) * 16);
     const isFloor = (x, y) => (dun.isFloorCell(x, y) ? 1 : 0);
-    for (let y = 0; y < dun.H; y++)
-      for (let x = 0; x < dun.W; x++) {
+    // para a parede falsa o túnel atrás dela não existe: assim ela fica igual às paredes vizinhas
+    const looksFloor = (x, y) => (dun.isFloorCell(x, y) && !dun.tunnel[y * dun.W + x] ? 1 : 0);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
         const g = dun.grid[y * dun.W + x];
         let id;
         if (g === 1) id = dun.floorDeco.get(y * dun.W + x) ?? this.floorTile(x, y, dun.seed);
         else if (g === 2) {
           // o piso sob portas conta como piso para o autotile
-          id = this.wallTile(isFloor, x, y, dun.seed);
           const sc = dun.secretCellIndex.get(y * dun.W + x);
-          if (sc) id = sc.orient === 'V' ? this.W.crackV : this.W.crackH;
+          id = this.wallTile(sc ? looksFloor : isFloor, x, y, dun.seed);
+          if (sc && sc.kind === 'crack') id = sc.orient === 'V' ? this.W.crackV : this.W.crackH;
         } else id = this.VOID;
         DG.Gfx.tile(ctx, id, x * 16, y * 16);
       }

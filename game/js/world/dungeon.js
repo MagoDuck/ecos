@@ -8,12 +8,12 @@ DG.Dungeon = class {
     this.explored = new Uint8Array(n);
     this.floorDeco = new Map();
     this.secretCellIndex = new Map();
-    if (this.secret) for (const c of this.secret.cells) this.secretCellIndex.set(c[1] * this.W + c[0], this.secret);
+    for (const s of this.secrets) for (const c of s.cells) this.secretCellIndex.set(c[1] * this.W + c[0], s);
     this.flow = new Int16Array(n);
+    this.flowQueue = new Int32Array(n);
     this.flowTarget = -1;
     this.flowTimer = 0;
-    this.canvas = null;
-    this.dirty = true;
+    this.canvas = null; // desenhado no primeiro render()
   }
 
   idx(x, y) {
@@ -67,7 +67,7 @@ DG.Dungeon = class {
     this.flowTimer = 0.4;
     const f = this.flow;
     f.fill(-1);
-    const q = new Int32Array(this.W * this.H);
+    const q = this.flowQueue;
     let qh = 0, qt = 0;
     f[t] = 0;
     q[qt++] = t;
@@ -123,22 +123,21 @@ DG.Dungeon = class {
     }
   }
 
-  openSecret() {
-    if (!this.secret || this.secret.open) return false;
-    this.secret.open = true;
-    for (const c of this.secret.cells) {
+  /** Abre uma passagem secreta (some a parede falsa) e redesenha só o pedaço do mapa que mudou. */
+  openSecret(s) {
+    if (s.open) return false;
+    s.open = true;
+    for (const c of s.cells) {
       this.grid[this.idx(c[0], c[1])] = 1;
       this.secretCellIndex.delete(this.idx(c[0], c[1]));
     }
-    this.dirty = true;
+    if (this.canvas) for (const c of s.cells) DG.Tiles.render(this, c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1);
+    this.flowTimer = 0;
     return true;
   }
 
   render() {
-    if (this.dirty) {
-      DG.Tiles.render(this);
-      this.dirty = false;
-    }
+    if (!this.canvas) DG.Tiles.render(this);
     return this.canvas;
   }
 };

@@ -1,288 +1,148 @@
 'use strict';
 /*
- * Gerador procedural de masmorras.
+ * Construtor dos andares: transforma a planta de layouts.js na grade do mapa.
  * Grade: 0 = vazio (preto), 1 = piso, 2 = parede.
- * Salas retangulares ligadas por corredores de 2 tiles (árvore geradora mínima + alguns laços),
- * sala de saída sempre "folha" (uma única entrada) trancada por chave, sala secreta atrás de parede falsa.
- * Cada mapa é validado (acessibilidade por flood fill); em caso de falha, tenta outra semente.
+ * Não há sorteio de salas nem de caminhos: o mesmo andar sai sempre igual.
  */
-DG.BOSS_FLOORS = [3, 6, 9];
-DG.FINAL_FLOOR = 9;
-
 DG.Generator = {
-  generate(floor, seed) {
-    for (let attempt = 0; attempt < 120; attempt++) {
-      const rng = new DG.RNG(seed + attempt * 7919);
-      const m = this.tryGenerate(floor, rng);
-      if (m) {
-        m.seed = seed;
-        m.attempts = attempt + 1;
-        return m;
-      }
-    }
-    throw new Error('Falha ao gerar masmorra');
+  COL: 21, // tamanho de cada casa da malha, em tiles
+  ROW: 18,
+  W: 153,
+  H: 114,
+
+  /** Semente fixa do andar (variação de piso, móveis, inimigos e armadilhas). */
+  seedOf(floor) {
+    return 7001 + floor * 100003;
   },
 
-  tryGenerate(floor, rng) {
-    const isBoss = DG.BOSS_FLOORS.includes(floor);
-    const W = Math.min(86, 58 + floor * 3);
-    const H = Math.min(66, 44 + floor * 2);
+  build(floor) {
+    const plan = DG.LAYOUTS[floor];
+    const { W, H } = this;
+    const seed = this.seedOf(floor);
+    const rng = new DG.RNG(seed);
     const grid = new Uint8Array(W * H);
     const idx = (x, y) => y * W + x;
     const get = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : grid[idx(x, y)]);
-    const set = (x, y, v) => {
-      if (x > 0 && y > 0 && x < W - 1 && y < H - 1) grid[idx(x, y)] = v;
-    };
 
     // ---------- 1. Salas ----------
     const rooms = [];
-    const MARGIN = 4;
-    const fits = (r) =>
-      r.x >= 3 && r.y >= 3 && r.x + r.w <= W - 3 && r.y + r.h <= H - 3 &&
-      rooms.every((o) => !(r.x < o.x + o.w + MARGIN && r.x + r.w + MARGIN > o.x && r.y < o.y + o.h + MARGIN && r.y + r.h + MARGIN > o.y));
-    const mk = (w, h) => ({ x: rng.int(3, W - w - 3), y: rng.int(3, H - h - 3), w, h });
-    const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-
-    let start = null;
-    for (let i = 0; i < 200 && !start; i++) {
-      const r = mk(8, 7);
-      if (fits(r)) start = r;
-    }
-    if (!start) return null;
-    rooms.push(start);
-
-    let exitRoom = null;
-    if (isBoss) {
-      let best = null, bd = -1;
-      for (let i = 0; i < 400; i++) {
-        const r = mk(15, 11);
-        if (!fits(r)) continue;
-        const a = center(r), b = center(start);
-        const d = DG.dist(a.x, a.y, b.x, b.y);
-        if (d > bd) { bd = d; best = r; }
-      }
-      if (!best || bd < 20) return null;
-      best.boss = true;
-      rooms.push(best);
-      exitRoom = best;
-    }
-
-    const nRooms = Math.min(14, 6 + floor);
-    for (let t = 0; rooms.length < nRooms && t < 800; t++) {
-      const r = mk(rng.int(6, 11), rng.int(5, 9));
-      if (fits(r)) rooms.push(r);
-    }
-    if (rooms.length < 5) return null;
-    rooms.forEach((r, i) => {
-      r.id = i;
-      r.cx = r.x + Math.floor(r.w / 2) - 1; // âncora 2x2 dos corredores
-      r.cy = r.y + Math.floor(r.h / 2) - 1;
-    });
-
-    // ---------- 2. Conexões (Prim) ----------
-    const dRooms = (a, b) => {
-      const ca = center(a), cb = center(b);
-      return DG.dist(ca.x, ca.y, cb.x, cb.y);
-    };
-    const edges = [];
-    const treeIds = rooms.filter((r) => !r.boss).map((r) => r.id);
-    const inTree = [treeIds[0]];
-    const rest = treeIds.slice(1);
-    while (rest.length) {
-      let best = null;
-      for (const a of inTree)
-        for (const b of rest) {
-          const d = dRooms(rooms[a], rooms[b]);
-          if (!best || d < best.d) best = { a, b, d };
-        }
-      edges.push(best);
-      inTree.push(best.b);
-      rest.splice(rest.indexOf(best.b), 1);
-    }
-    const adj = rooms.map(() => []);
-    for (const e of edges) {
-      adj[e.a].push({ to: e.b, d: e.d });
-      adj[e.b].push({ to: e.a, d: e.d });
-    }
-    if (isBoss) {
-      // sala do chefe ligada apenas à sala mais próxima (folha)
-      let best = null;
-      for (const r of rooms) if (!r.boss) {
-        const d = dRooms(r, exitRoom);
-        if (!best || d < best.d) best = { a: r.id, b: exitRoom.id, d };
-      }
-      edges.push(best);
-    } else {
-      // saída = sala mais distante do início pela árvore (sempre uma folha)
-      const dist = rooms.map(() => Infinity);
-      dist[0] = 0;
-      const q = [0];
-      while (q.length) {
-        const c = q.shift();
-        for (const n of adj[c]) if (dist[n.to] === Infinity) { dist[n.to] = dist[c] + n.d; q.push(n.to); }
-      }
-      let far = 1;
-      for (let i = 1; i < rooms.length; i++) if (dist[i] > dist[far]) far = i;
-      exitRoom = rooms[far];
-    }
-    exitRoom.exit = true;
-
-    // laços extras (nunca na sala de saída)
-    let extra = 0;
-    for (let i = 1; i < rooms.length && extra < 3; i++)
-      for (let j = i + 1; j < rooms.length && extra < 3; j++) {
-        const a = rooms[i], b = rooms[j];
-        if (a.exit || b.exit) continue;
-        if (edges.some((e) => (e.a === i && e.b === j) || (e.a === j && e.b === i))) continue;
-        if (dRooms(a, b) < 24 && rng.chance(0.3)) { edges.push({ a: i, b: j }); extra++; }
-      }
-
-    // ---------- 3. Escavação ----------
-    for (const r of rooms) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) set(x, y, 1);
-    const hline = (x0, x1, y) => { for (let x = Math.min(x0, x1); x <= Math.max(x0, x1) + 1; x++) { set(x, y, 1); set(x, y + 1, 1); } };
-    const vline = (y0, y1, x) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1) + 1; y++) { set(x, y, 1); set(x + 1, y, 1); } };
-    for (const e of edges) {
-      let a = rooms[e.a], b = rooms[e.b];
-      if (a.exit) [a, b] = [b, a]; // termina sempre dentro da sala de saída
-      if (rng.chance(0.5)) { hline(a.cx, b.cx, a.cy); vline(a.cy, b.cy, b.cx); }
-      else { vline(a.cy, b.cy, a.cx); hline(a.cx, b.cx, b.cy); }
-    }
-    const buildWalls = () => {
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++) {
-          if (grid[idx(x, y)] === 1) continue;
-          let wall = false;
-          for (let dy = -1; dy <= 1 && !wall; dy++) for (let dx = -1; dx <= 1; dx++) if (get(x + dx, y + dy) === 1) { wall = true; break; }
-          grid[idx(x, y)] = wall ? 2 : 0;
-        }
-    };
-    buildWalls();
-
-    // ---------- 4. Aberturas / portas ----------
-    const openings = (r) => {
-      const groups = [];
-      const scan = (side, cells) => {
-        let cur = null;
-        for (const c of cells) {
-          if (get(c[0], c[1]) === 1) {
-            if (!cur) { cur = { side, cells: [] }; groups.push(cur); }
-            cur.cells.push(c);
-          } else cur = null;
-        }
+    const byName = {};
+    for (const name in plan.rooms) {
+      const [col, row, w, h, type, depth, o = {}] = plan.rooms[name];
+      const x = 3 + Math.floor(col * this.COL + (this.COL - w) / 2) + (o.dx || 0);
+      const y = 3 + Math.floor(row * this.ROW + (this.ROW - h) / 2) + (o.dy || 0);
+      const secret = type === 'vault' || type === 'cache' || type === 'lair';
+      const r = {
+        id: rooms.length, name, x, y, w, h, depth, secret, hasKey: !!o.key,
+        type: secret ? 'secret' : type, reward: secret ? type : null,
+        cx: x + Math.floor(w / 2) - 1, cy: y + Math.floor(h / 2) - 1, // âncora 2x2 (centro da sala)
       };
-      const top = [], bottom = [], left = [], right = [];
-      for (let x = r.x; x < r.x + r.w; x++) { top.push([x, r.y - 1]); bottom.push([x, r.y + r.h]); }
-      for (let y = r.y; y < r.y + r.h; y++) { left.push([r.x - 1, y]); right.push([r.x + r.w, y]); }
-      scan('top', top); scan('bottom', bottom); scan('left', left); scan('right', right);
-      const cornerOpen = [[r.x - 1, r.y - 1], [r.x + r.w, r.y - 1], [r.x - 1, r.y + r.h], [r.x + r.w, r.y + r.h]].some((c) => get(c[0], c[1]) === 1);
-      return { groups, cornerOpen };
-    };
-    const ex = openings(exitRoom);
-    if (ex.cornerOpen || ex.groups.length !== 1 || ex.groups[0].cells.length !== 2) return null;
-    const doorFrom = (g, room, extraProps) => ({
-      cells: g.cells,
-      orient: g.side === 'top' || g.side === 'bottom' ? 'H' : 'V',
-      side: g.side,
-      room: room.id,
-      ...extraProps,
+      rooms.push(r);
+      byName[name] = r;
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) grid[idx(i, j)] = 1;
+      if (type === 'hall')
+        for (const j of [y + 2, y + h - 3]) for (let i = x + 3; i < x + w - 2; i += 4) grid[idx(i, j)] = 2; // pilares
+    }
+
+    // ---------- 2. Corredores ----------
+    const halls = [];
+    for (const [a, b, mode] of plan.halls) {
+      const cells = this.path(byName[a], byName[b], mode);
+      halls.push({ a: byName[a], b: byName[b], cells });
+      for (const [x, y] of cells) grid[idx(x, y)] = 1;
+    }
+
+    // ---------- 3. Passagens secretas ----------
+    // a parede falsa fica no contorno de cada sala comum (ou da primeira sala, se as duas forem secretas)
+    const tunnel = new Uint8Array(W * H); // túneis escondidos
+    const secrets = plan.secrets.map(([an, bn, kind, leverRoom], id) => {
+      const a = byName[an], b = byName[bn];
+      const path = this.path(a, b);
+      const walls = [];
+      for (const r of [a, b]) if (!r.secret || (r === a && b.secret)) walls.push(...path.filter((c) => this.onRing(r, c[0], c[1])));
+      const isWall = new Set(walls.map((c) => idx(c[0], c[1])));
+      const inner = path.filter((c) => !isWall.has(idx(c[0], c[1])));
+      for (const [x, y] of inner) { grid[idx(x, y)] = 1; tunnel[idx(x, y)] = 1; }
+      // túnel e suas paredes, fora do contorno das salas: a névoa cobre isto por completo até ser visto
+      const near = (r, x, y) => x >= r.x - 1 && x <= r.x + r.w && y >= r.y - 1 && y <= r.y + r.h;
+      const hide = new Map();
+      for (const [x, y] of path) for (let k = 0; k < 9; k++) {
+        const i = x + (k % 3) - 1, j = y + ((k / 3) | 0) - 1;
+        if (!near(a, i, j) && !near(b, i, j)) hide.set(idx(i, j), [i, j]);
+      }
+      const [cx] = walls[0];
+      const r = !a.secret || b.secret ? a : b;
+      return {
+        id, kind, a: a.id, b: b.id, cells: walls, path, hide: [...hide.values()], open: false, hp: 4, // hp: golpes para quebrar
+        orient: cx < r.x || cx >= r.x + r.w ? 'V' : 'H',
+        lever: leverRoom ? byName[leverRoom].id : null,
+      };
     });
-    const doors = [doorFrom(ex.groups[0], exitRoom, { locked: !isBoss, boss: isBoss })];
+    // paredes em volta de todo piso; as paredes falsas ficam fechadas
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (grid[idx(x, y)]) continue;
+        for (let k = 0; k < 9; k++) if (get(x + (k % 3) - 1, y + ((k / 3) | 0) - 1) === 1) { grid[idx(x, y)] = 2; break; }
+      }
 
-    // ---------- 5. Sala secreta ----------
-    let secret = null;
-    const candidates = rng.shuffle(rooms.filter((r) => !r.exit && r !== start));
-    const voidRect = (x0, y0, x1, y1) => {
-      if (x0 < 2 || y0 < 2 || x1 > W - 3 || y1 > H - 3) return false;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (get(x, y) !== 0) return false;
-      return true;
+    // ---------- 4. Portas ----------
+    const bossRoom = rooms.find((r) => r.type === 'boss');
+    const start = rooms.find((r) => r.type === 'start');
+    const doors = [];
+    const addDoor = (r, cells, extra) => {
+      const [x, y] = cells[0];
+      const side = y < r.y ? 'top' : y >= r.y + r.h ? 'bottom' : x < r.x ? 'left' : 'right';
+      doors.push({ cells, side, orient: side === 'top' || side === 'bottom' ? 'H' : 'V', room: r.id, ...extra });
     };
-    for (const R of candidates) {
-      if (secret) break;
-      for (const side of rng.shuffle(['left', 'right', 'top', 'bottom'])) {
-        const sw = rng.int(5, 6), sh = rng.int(5, 6), g = rng.int(3, 6);
-        let cells, corr, room;
-        if (side === 'right' || side === 'left') {
-          const cy = R.y + rng.int(1, R.h - 3);
-          const sy = cy - rng.int(1, sh - 3);
-          if (side === 'right') {
-            const ringX = R.x + R.w, sx = ringX + 1 + g;
-            if (!voidRect(ringX + 1, Math.min(sy - 1, cy - 1), sx + sw, Math.max(sy + sh, cy + 2))) continue;
-            cells = [[ringX, cy], [ringX, cy + 1]];
-            corr = [ringX + 1, cy, sx - 1, cy + 1];
-            room = { x: sx, y: sy, w: sw, h: sh };
-          } else {
-            const ringX = R.x - 1, sx = ringX - g - sw;
-            if (!voidRect(sx - 1, Math.min(sy - 1, cy - 1), ringX - 1, Math.max(sy + sh, cy + 2))) continue;
-            cells = [[ringX, cy], [ringX, cy + 1]];
-            corr = [sx + sw, cy, ringX - 1, cy + 1];
-            room = { x: sx, y: sy, w: sw, h: sh };
-          }
-        } else {
-          const cx = R.x + rng.int(1, R.w - 3);
-          const sx = cx - rng.int(1, sw - 3);
-          if (side === 'bottom') {
-            const ringY = R.y + R.h, sy = ringY + 1 + g;
-            if (!voidRect(Math.min(sx - 1, cx - 1), ringY + 1, Math.max(sx + sw, cx + 2), sy + sh)) continue;
-            cells = [[cx, ringY], [cx + 1, ringY]];
-            corr = [cx, ringY + 1, cx + 1, sy - 1];
-            room = { x: sx, y: sy, w: sw, h: sh };
-          } else {
-            const ringY = R.y - 1, sy = ringY - g - sh;
-            if (!voidRect(Math.min(sx - 1, cx - 1), sy - 1, Math.max(sx + sw, cx + 2), ringY - 1)) continue;
-            cells = [[cx, ringY], [cx + 1, ringY]];
-            corr = [cx, sy + sh, cx + 1, ringY - 1];
-            room = { x: sx, y: sy, w: sw, h: sh };
-          }
-        }
-        if (!cells.every((c) => get(c[0], c[1]) === 2)) continue;
-        for (let y = corr[1]; y <= corr[3]; y++) for (let x = corr[0]; x <= corr[2]; x++) set(x, y, 1);
-        for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) set(x, y, 1);
-        room.id = rooms.length;
-        room.cx = room.x + Math.floor(room.w / 2) - 1;
-        room.cy = room.y + Math.floor(room.h / 2) - 1;
-        room.secret = true;
-        rooms.push(room);
-        secret = { cells, orient: side === 'left' || side === 'right' ? 'V' : 'H', room: room.id, from: R.id };
-        break;
-      }
-    }
-    buildWalls();
-
-    // portas comuns (abrem ao se aproximar)
-    for (const r of rooms) {
-      if (r.exit || r.secret || r === start) continue;
-      for (const g of openings(r).groups) {
-        if (g.cells.length !== 2) continue;
-        if (secret && g.cells.some((c) => secret.cells.some((s) => s[0] === c[0] && s[1] === c[1]))) continue;
-        if (doors.some((d) => d.cells.some((c) => g.cells.some((k) => Math.abs(k[0] - c[0]) + Math.abs(k[1] - c[1]) <= 2)))) continue;
-        if (rng.chance(0.3)) doors.push(doorFrom(g, r, { locked: false }));
-      }
+    const entrance = halls.find((h) => h.a === bossRoom || h.b === bossRoom);
+    addDoor(bossRoom, entrance.cells.filter((c) => this.onRing(bossRoom, c[0], c[1])), { locked: true, boss: true });
+    for (const h of halls) {
+      // portas comuns (abrem ao se aproximar)
+      if (h === entrance || !rng.chance(0.45)) continue;
+      const r = rng.chance(0.5) || h.b === start ? h.a : h.b;
+      if (r !== start) addDoor(r, h.cells.filter((c) => this.onRing(r, c[0], c[1])), { locked: false });
     }
 
-    // ---------- 6. Validação de acessibilidade ----------
-    const blocked = new Set();
-    if (doors[0].locked) for (const c of doors[0].cells) blocked.add(idx(c[0], c[1]));
-    const seen = new Uint8Array(W * H);
-    const q = [idx(start.cx, start.cy)];
-    seen[q[0]] = 1;
-    while (q.length) {
-      const c = q.pop();
-      const x = c % W, y = (c / W) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const n = idx(x + dx, y + dy);
-        if (!seen[n] && grid[n] === 1 && !blocked.has(n)) { seen[n] = 1; q.push(n); }
-      }
-    }
-    for (const r of rooms) {
-      const reach = !!seen[idx(r.cx, r.cy)];
-      if (r.secret) { if (reach) return null; continue; }
-      if (r.exit && !isBoss) { if (reach) return null; continue; }
-      if (!reach) return null;
-    }
-    // a sala de saída precisa ser alcançável com a porta aberta
-    const exitCellOutside = doors[0].cells[0];
-    if (!seen[idx(exitCellOutside[0] + (doors[0].side === 'left' ? -1 : doors[0].side === 'right' ? 1 : 0), exitCellOutside[1] + (doors[0].side === 'top' ? -1 : doors[0].side === 'bottom' ? 1 : 0))]) return null;
+    return { floor, seed, W, H, grid, rooms, halls, start, bossRoom, secrets, tunnel, doors };
+  },
 
-    return { floor, W, H, grid, rooms, start, exitRoom, secret, doors, isBoss, reach: seen };
+  /** A célula está no contorno (parede) da sala? */
+  onRing(r, x, y) {
+    const inX = x >= r.x && x < r.x + r.w, inY = y >= r.y && y < r.y + r.h;
+    return (inX && (y === r.y - 1 || y === r.y + r.h)) || (inY && (x === r.x - 1 || x === r.x + r.w));
+  },
+
+  /** Células (fora das salas) de um corredor de 2 tiles de largura entre a e b. */
+  path(a, b, mode) {
+    const out = new Map();
+    const inside = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    const put = (x, y) => {
+      for (let j = y; j < y + 2; j++) for (let i = x; i < x + 2; i++) if (!inside(a, i, j) && !inside(b, i, j)) out.set(j * this.W + i, [i, j]);
+    };
+    const line = (x0, y0, x1, y1) => {
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) put(x, y);
+    };
+    if (mode === 'h') { line(a.cx, a.cy, b.cx, a.cy); line(b.cx, a.cy, b.cx, b.cy); return [...out.values()]; }
+    if (mode === 'v') { line(a.cx, a.cy, a.cx, b.cy); line(a.cx, b.cy, b.cx, b.cy); return [...out.values()]; }
+
+    // lado a lado (horizontal) ou uma sobre a outra (vertical)?
+    const horiz = a.x + a.w <= b.x || b.x + b.w <= a.x;
+    const lo = (r) => (horiz ? r.y : r.x) + 1; // faixa em que a boca do corredor cabe na parede da sala
+    const hi = (r) => (horiz ? r.y + r.h : r.x + r.w) - 3;
+    let pa, pb; // posição do corredor na parede de cada sala
+    if (mode === '~') { pa = lo(a); pb = hi(b); }
+    else if (mode === '~~') { pa = hi(a); pb = lo(b); }
+    else {
+      const l = Math.max(lo(a), lo(b)), h = Math.min(hi(a), hi(b));
+      if (l <= h) pa = pb = (l + h) >> 1;
+      else { pa = DG.clamp(l, lo(a), hi(a)); pb = DG.clamp(h, lo(b), hi(b)); }
+    }
+    const [first, second] = horiz ? (a.x < b.x ? [a, b] : [b, a]) : a.y < b.y ? [a, b] : [b, a];
+    const end = horiz ? first.x + first.w : first.y + first.h, begin = horiz ? second.x : second.y;
+    const mid = ((end + begin) >> 1) - 1;
+    const pf = first === a ? pa : pb, ps = first === a ? pb : pa;
+    if (horiz) { line(end, pf, mid, pf); line(mid, pf, mid, ps); line(mid, ps, begin - 2, ps); }
+    else { line(pf, end, pf, mid); line(pf, mid, ps, mid); line(ps, mid, ps, begin - 2); }
+    return [...out.values()];
   },
 };

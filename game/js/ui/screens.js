@@ -258,8 +258,8 @@ DG.Screens = class {
     const a = Math.min(1, this.g.transT * 2);
     ctx.globalAlpha = a;
     U.text(ctx, 'Andar ' + g.floor, g.uiW / 2, g.uiH / 2 - 24, { align: 'center', size: 16, color: '#ffe14a' });
-    U.text(ctx, DG.FLOOR_NAMES[g.floor], g.uiW / 2, g.uiH / 2 + 2, { align: 'center', color: '#e8dcc8' });
-    if (DG.BOSS_FLOORS.includes(g.floor)) U.text(ctx, 'Um chefe aguarda nas profundezas...', g.uiW / 2, g.uiH / 2 + 22, { align: 'center', color: '#ff7070' });
+    U.text(ctx, DG.LAYOUTS[g.floor].name, g.uiW / 2, g.uiH / 2 + 2, { align: 'center', color: '#e8dcc8' });
+    U.text(ctx, DG.BOSSES[g.floor].name + ' aguarda nas profundezas...', g.uiW / 2, g.uiH / 2 + 22, { align: 'center', color: '#ff7070' });
     // herói descendo
     const p = g.player;
     const img = DG.Assets.strip(p.cls.sprite, 'D', 'Walk');
@@ -273,8 +273,8 @@ DG.Screens = class {
     this.dim(ctx, 0.75);
     const w = Math.min(g.uiW - 20, 440), h = Math.min(g.uiH - 20, 330), x = g.uiW / 2 - w / 2, y = g.uiH / 2 - h / 2;
     U.panel(ctx, x, y, w, h, 'header', 1);
-    U.text(ctx, 'Mapa - Andar ' + g.floor + ': ' + DG.FLOOR_NAMES[g.floor], x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
-    const zoom = Math.max(1, Math.floor(Math.min((w - 24) / g.dun.W, (h - 48) / g.dun.H)));
+    U.text(ctx, 'Mapa - Andar ' + g.floor + ': ' + DG.LAYOUTS[g.floor].name, x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
+    const zoom = Math.max(1, Math.floor(Math.min((w - 24) / g.dun.W, (h - 48) / g.dun.H) * 2) / 2);
     DG.HUD.drawMinimap(ctx, g, x + 10, y + 20, w - 20, h - 44, zoom, true);
     const leg = [['#ffffff', 'Você'], ['#ffd23f', 'Baú'], ['#7fb2ff', 'Saída'], ['#e8434b', 'Inimigo'], ['#dca03c', 'Porta']];
     let lx = x + 12;
@@ -284,6 +284,8 @@ DG.Screens = class {
       U.text(ctx, t, lx + 8, y + h - 19, { color: '#c9b8a8' });
       lx += U.width(ctx, t) + 20;
     }
+    const S = g.dun.secrets;
+    U.text(ctx, 'Segredos ' + S.filter((s) => s.open).length + '/' + S.length, x + w - 12, y + h - 19, { align: 'right', color: '#ffe14a' });
   }
 
   drawDead(ctx) {

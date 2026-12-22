@@ -1,7 +1,7 @@
 # dungeousn
 
 **Ecos da Masmorra**: um dungeon crawler 2D top-down em HTML5/JavaScript puro (Canvas 2D, sem dependências).
-Tem 3 classes, 9 andares gerados proceduralmente, 3 chefes, loot com raridades, inventário e salvamento.
+Tem 3 classes, uma masmorra fixa de 3 andares enormes cheios de passagens secretas, um chefe no fim de cada andar, loot com raridades, inventário e salvamento.
 
 ## Como jogar
 

@@ -20,7 +20,8 @@ DG.Actor = class {
     this.flash = 0;
     this.dead = false;
     this.scale = 1;
-    this.tint = null;
+    this.tint = null; // véu de cor por cima do sprite
+    this.recolor = null; // cor que substitui a do sprite (variantes de inimigos)
   }
 
   setFacing(dx, dy) {
@@ -127,8 +128,9 @@ DG.Actor = class {
 
   drawSprite(ctx, base, opts = {}) {
     const anim = opts.anim || this.anim;
-    const img = DG.Assets.strip(base, this.dir, anim);
+    let img = DG.Assets.strip(base, this.dir, anim);
     if (!img) return;
+    if (this.recolor) img = DG.Gfx.recolored(img, this.recolor);
     const frame = opts.frame ?? this.currentFrame(anim !== 'Death');
     const s = this.scale;
     if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;

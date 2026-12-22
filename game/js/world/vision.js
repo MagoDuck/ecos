@@ -12,7 +12,8 @@ DG.Vision = class {
     this.ang = []; // ângulo de cada vértice (ordenado)
     this.px = [];
     this.py = [];
-    this.litWalls = []; // células opacas cuja face o herói enxerga [x, y]
+    this.litWalls = []; // células opacas cuja face o herói enxerga [x, y, ...]
+    this.litRects = []; // pedaços dessas células que estão à vista, em pixels do mundo [x, y, w, h, ...]
   }
 
   /** Recalcula a visão a partir de (ox, oy), considerando o retângulo (bx, by, bw, bh) do mundo. */
@@ -23,15 +24,21 @@ DG.Vision = class {
     const x0 = Math.max(0, Math.floor(bx / 16) - 1), y0 = Math.max(0, Math.floor(by / 16) - 1);
     const x1 = Math.min(dun.W, Math.ceil((bx + bw) / 16) + 1), y1 = Math.min(dun.H, Math.ceil((by + bh) / 16) + 1);
 
-    // bordas opaco/livre, unidas quando seguidas na mesma linha
+    // bordas opaco/livre, unidas quando seguidas na mesma linha e cortadas na moldura: o ponto em que uma
+    // parede sai da tela também precisa de um raio (sem isso, corredores que saem da tela ficavam escuros)
+    const L = bx, T = by, R = bx + bw, B = by + bh;
     const seg = [];
+    const add = (ax, ay, cx, cy) => {
+      if (cx < L || ax > R || cy < T || ay > B) return;
+      seg.push(Math.max(ax, L), Math.max(ay, T), Math.min(cx, R), Math.min(cy, B));
+    };
     for (let y = y0; y <= y1; y++) {
       let run = -1;
       for (let x = x0; x <= x1; x++) {
         const edge = x < x1 && op(x, y) !== op(x, y - 1);
         if (edge && run < 0) run = x;
         else if (!edge && run >= 0) {
-          seg.push(run * 16, y * 16, x * 16, y * 16);
+          add(run * 16, y * 16, x * 16, y * 16);
           run = -1;
         }
       }
@@ -42,13 +49,12 @@ DG.Vision = class {
         const edge = y < y1 && op(x, y) !== op(x - 1, y);
         if (edge && run < 0) run = y;
         else if (!edge && run >= 0) {
-          seg.push(x * 16, run * 16, x * 16, y * 16);
+          add(x * 16, run * 16, x * 16, y * 16);
           run = -1;
         }
       }
     }
     // moldura (garante um polígono fechado)
-    const L = bx, T = by, R = bx + bw, B = by + bh;
     seg.push(L, T, R, T, R, T, R, B, R, B, L, B, L, B, L, T);
 
     // um raio para cada ponta (e dois quase rentes, para passar pelos cantos)
@@ -57,7 +63,6 @@ DG.Vision = class {
     const seen = new Set();
     for (let i = 0; i < seg.length; i += 2) {
       const ex = seg[i], ey = seg[i + 1];
-      if (ex < L - 1 || ex > R + 1 || ey < T - 1 || ey > B + 1) continue;
       const k = ex * 100003 + ey;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -85,8 +90,10 @@ DG.Vision = class {
     this.px = pts.map((p) => p[1]);
     this.py = pts.map((p) => p[2]);
 
-    // faces de parede à vista: amostra cada lado exposto, 1 px para fora (no piso)
+    // faces de parede à vista: cada lado exposto é testado em faixas de 2 px, 1 px para fora (no piso);
+    // assim a sombra continua pela parede na mesma linha em que chega pelo chão
     this.litWalls = [];
+    const rects = (this.litRects = []);
     for (let y = y0; y < y1; y++)
       for (let x = x0; x < x1; x++) {
         if (!op(x, y)) continue;
@@ -94,16 +101,24 @@ DG.Vision = class {
         let lit = false;
         for (const [sx, sy] of sides) {
           if (op(x + sx, y + sy)) continue;
-          const mx = x * 16 + 8 + sx * 9, my = y * 16 + 8 + sy * 9;
-          // meio e perto das duas pontas do lado
-          const ax = sy ? 6 : 0, ay = sx ? 6 : 0;
-          if (this.sees(mx, my) || this.sees(mx - ax, my - ay) || this.sees(mx + ax, my + ay)) { lit = true; break; }
+          let run = -1;
+          for (let k = 0; k <= 16; k += 2) {
+            const on = k < 16 && (sy ? this.sees(x * 16 + k + 1, y * 16 + 8 + sy * 9) : this.sees(x * 16 + 8 + sx * 9, y * 16 + k + 1));
+            if (on && run < 0) run = k;
+            else if (!on && run >= 0) {
+              // avança 1 px sobre o piso para não deixar emenda entre a parede e o chão
+              if (sy) rects.push(x * 16 + run, y * 16 - (sy < 0 ? 1 : 0), k - run, 17);
+              else rects.push(x * 16 - (sx < 0 ? 1 : 0), y * 16 + run, 17, k - run);
+              run = -1;
+              lit = true;
+            }
+          }
         }
         // cantos externos: o piso só encosta na diagonal
         if (!lit)
           for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
             if (op(x + sx, y + sy) || !op(x + sx, y) || !op(x, y + sy)) continue;
-            if (this.sees(x * 16 + 8 + sx * 9, y * 16 + 8 + sy * 9)) { lit = true; break; }
+            if (this.sees(x * 16 + 8 + sx * 9, y * 16 + 8 + sy * 9)) { rects.push(x * 16, y * 16, 16, 16); lit = true; break; }
           }
         if (lit) this.litWalls.push(x, y);
       }
@@ -158,7 +173,10 @@ DG.Vision = class {
       ctx.closePath();
       ctx.fill();
     }
-    const w = this.litWalls;
-    for (let k = 0; k < w.length; k += 2) ctx.fillRect(w[k] * 16 - cx, w[k + 1] * 16 - cy, 16, 16);
+    // num caminho só: retângulos vizinhos não deixam riscos entre si
+    const r = this.litRects;
+    ctx.beginPath();
+    for (let k = 0; k < r.length; k += 4) ctx.rect(r[k] - cx, r[k + 1] - cy, r[k + 2], r[k + 3]);
+    ctx.fill();
   }
 };

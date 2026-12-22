@@ -1,7 +1,9 @@
 'use strict';
 /*
- * Povoamento do mapa gerado: tipos de sala, decoração com os objetos do pacote,
- * baús, armadilhas, chave, alavanca, alçapão de saída, inimigos e chefe.
+ * Povoamento do andar conforme o tipo de cada sala da planta: decoração com os objetos do pacote,
+ * baús, armadilhas, chave, alavancas, alçapão de saída, inimigos e chefe.
+ * O sorteio usa a semente fixa do andar, então o resultado é sempre o mesmo.
+ * "depth" (1 a 9) é a dificuldade da sala: define inimigos, elites e ouro.
  * Saída: descritores simples (o jogo cria os objetos em tempo de execução).
  */
 DG.Populate = {
@@ -34,8 +36,8 @@ DG.Populate = {
         if (isOpening(r.x - 1, y)) res.push([r.x - 1, y]);
         if (isOpening(r.x + r.w, y)) res.push([r.x + r.w, y]);
       }
-      // a parede falsa da sala secreta conta como passagem (nada de móveis na frente dela)
-      if (dun.secret) for (const c of dun.secret.cells) if (c[0] >= r.x - 1 && c[0] <= r.x + r.w && c[1] >= r.y - 1 && c[1] <= r.y + r.h) res.push(c);
+      // paredes falsas contam como passagem (nada de móveis na frente delas)
+      for (const s of dun.secrets) for (const c of s.cells) if (c[0] >= r.x - 1 && c[0] <= r.x + r.w && c[1] >= r.y - 1 && c[1] <= r.y + r.h) res.push(c);
       return res;
     };
     const nearOpen = (r, x, y, d) => r.openings.some((o) => Math.abs(o[0] - x) <= d && Math.abs(o[1] - y) <= d);
@@ -67,20 +69,8 @@ DG.Populate = {
       return add({ kind: 'decor', folder, n, x: p.x + (opts.dx || 0), y: p.y + (opts.dy || 0), solid: opts.solid !== false, flat: !!opts.flat });
     };
 
-    // ----- tipos de sala -----
     for (const r of dun.rooms) r.openings = openingsOf(r);
     const start = dun.start;
-    start.type = 'start';
-    dun.exitRoom.type = dun.isBoss ? 'boss' : 'exit';
-    for (const r of dun.rooms) if (r.secret) r.type = 'secret';
-    const others = rng.shuffle(dun.rooms.filter((r) => !r.type));
-    const types = ['treasure', 'library', 'storage'];
-    if (floor >= 2) types.push('trap');
-    if (others.length > 6) types.push('barracks');
-    if (floor >= 4 && others.length > 7) types.push('trap');
-    others.forEach((r, i) => (r.type = types[i] || 'combat'));
-    // garante que salas tipo "trap" não sejam a única rota crítica pequena demais
-    for (const r of others) if (r.type === 'trap' && (r.w < 7 || r.h < 6)) r.type = 'combat';
 
     // ----- tochas e teias (todas as salas) -----
     for (const r of dun.rooms) {
@@ -114,17 +104,13 @@ DG.Populate = {
       add({ kind: 'spikes', x: x * 16 + 8, y: y * 16 + 8, phase });
     };
 
-    let keyRoom = null;
-    const lockedExit = dun.doors[0].locked;
-    if (lockedExit) {
-      const cand = dun.rooms.filter((r) => !['start', 'exit', 'secret', 'boss'].includes(r.type));
-      const sx = start.cx, sy = start.cy;
-      cand.sort((a, b) => DG.dist(b.cx, b.cy, sx, sy) - DG.dist(a.cx, a.cy, sx, sy));
-      keyRoom = cand[Math.min(cand.length - 1, rng.int(0, Math.min(2, cand.length - 1)))];
-    }
+    const brazier = (x, y) => {
+      take(x, y);
+      add({ kind: 'brazier', x: x * 16 + 8, y: y * 16 + 14 });
+    };
 
     for (const r of dun.rooms) {
-      const area = r.w * r.h;
+      const area = r.w * r.h, depth = r.depth;
       switch (r.type) {
         case 'start': {
           const p = px(r.cx + 1, r.cy + 1);
@@ -184,7 +170,7 @@ DG.Populate = {
           if (free(cx + 1, cy)) chest(cx + 1, cy, 1);
           for (const c of innerCells(r, 1).slice(0, 3)) {
             take(c[0], c[1]);
-            add({ kind: 'gold', x: c[0] * 16 + 8, y: c[1] * 16 + 10, amount: rng.int(4, 9) * floor });
+            add({ kind: 'gold', x: c[0] * 16 + 8, y: c[1] * 16 + 10, amount: rng.int(4, 9) * depth });
           }
           for (let y = cy - 2; y <= cy + 2; y++)
             for (let x = cx - 2; x <= cx + 3; x++) {
@@ -199,7 +185,7 @@ DG.Populate = {
               if (nearOpen(r, x, y, 1) || !free(x, y)) continue;
               if ((x + y) % 2 === 0 || rng.chance(0.3)) spikes(x, y, ((x - r.x) % 4) * 0.35);
             }
-          if (floor >= 4) {
+          if (depth >= 4) {
             for (const c of edgeCells(r, 'sides').slice(0, 2)) {
               take(c[0], c[1]);
               add({ kind: 'fire', x: c[0] * 16 + 8, y: c[1] * 16 + 8, phase: rng.range(0, 2) });
@@ -209,34 +195,40 @@ DG.Populate = {
           if (e[0]) chest(e[0][0], e[0][1], rng.chance(0.3) ? 2 : 1);
           break;
         }
-        case 'exit': {
-          for (let y = r.cy; y <= r.cy + 1; y++) for (let x = r.cx; x <= r.cx + 1; x++) take(x, y);
+        case 'ante': {
+          // antessala do chefe: descanso, com braseiros e suprimentos
           [0, 1, 2, 3].forEach((i) => dun.floorDeco.set(key(r.cx + (i % 2), r.cy + (i >> 1)), DG.Tiles.CIRCLE[i]));
-          add({ kind: 'trapdoor', x: (r.cx + 1) * 16, y: (r.cy + 1) * 16 + 8, hidden: false });
+          for (const [x, y] of [[r.x + 1, r.y + 1], [r.x + r.w - 2, r.y + 1]]) brazier(x, y);
+          for (const c of edgeCells(r).slice(0, 5)) breakable(c[0], c[1]);
           for (const c of edgeCells(r).slice(0, 3)) decor('Other', rng.int(21, 24), c[0], c[1], { solid: false });
           break;
         }
         case 'boss': {
           for (let y = r.cy - 1; y <= r.cy + 2; y++) for (let x = r.cx - 1; x <= r.cx + 2; x++) take(x, y);
           [0, 1, 2, 3].forEach((i) => dun.floorDeco.set(key(r.cx + (i % 2), r.cy + (i >> 1)), DG.Tiles.CIRCLE_CRACKED[i]));
-          for (const [x, y] of [[r.x + 1, r.y + 1], [r.x + r.w - 2, r.y + 1], [r.x + 1, r.y + r.h - 2], [r.x + r.w - 2, r.y + r.h - 2]]) {
-            take(x, y);
-            add({ kind: 'brazier', x: x * 16 + 8, y: y * 16 + 14 });
-          }
+          for (const [x, y] of [[r.x + 1, r.y + 1], [r.x + r.w - 2, r.y + 1], [r.x + 1, r.y + r.h - 2], [r.x + r.w - 2, r.y + r.h - 2]]) brazier(x, y);
           add({ kind: 'trapdoor', x: (r.cx + 1) * 16, y: (r.cy + 1) * 16 + 8, hidden: true });
           out.boss = { floor, x: (r.cx + 1) * 16, y: (r.cy + 1) * 16, room: r.id };
           break;
         }
         case 'secret': {
-          chest(r.cx, r.cy + 1, 2, { bonus: true });
-          for (const c of innerCells(r, 1).slice(0, 4)) {
+          // vault: baú especial; cache: baú simples; lair: baú bom guardado por elites
+          chest(r.cx, r.cy + 1, r.reward === 'cache' ? 1 : 2, { bonus: r.reward === 'vault' });
+          const cells = innerCells(r, 1);
+          for (const c of cells.splice(0, r.reward === 'vault' ? 4 : 2)) {
             take(c[0], c[1]);
-            add({ kind: 'gold', x: c[0] * 16 + 8, y: c[1] * 16 + 10, amount: rng.int(8, 15) * floor });
+            add({ kind: 'gold', x: c[0] * 16 + 8, y: c[1] * 16 + 10, amount: rng.int(6, 11) * depth });
           }
+          if (r.reward === 'cache') for (const c of edgeCells(r).slice(0, 2)) breakable(c[0], c[1]);
+          if (r.reward === 'lair')
+            for (const c of cells.slice(0, 2)) {
+              take(c[0], c[1]);
+              out.enemies.push({ type: rng.weighted(this.enemyPool(depth + 1)), x: c[0] * 16 + 8, y: c[1] * 16 + 12, elite: true, depth });
+            }
           break;
         }
         default: {
-          // sala de combate comum
+          // sala de combate comum ou salão (hall)
           const e = edgeCells(r);
           const nb = rng.int(1, 4);
           for (let i = 0; i < Math.min(nb, e.length); i++) breakable(e[i][0], e[i][1]);
@@ -258,55 +250,50 @@ DG.Populate = {
       }
 
       // ----- inimigos -----
-      if (['start', 'secret', 'boss'].includes(r.type)) continue;
-      let count = Math.round((area / 15) * (0.75 + floor * 0.08));
+      if (['start', 'ante', 'secret', 'boss'].includes(r.type)) continue;
+      let count = Math.round((area / 15) * (0.75 + depth * 0.08));
       if (r.type === 'library' || r.type === 'storage') count = Math.round(count * 0.6);
       if (r.type === 'trap') count = rng.int(0, 1);
       if (r.type === 'treasure') count += 1;
-      count = DG.clamp(count, r.type === 'trap' ? 0 : 1, 7);
+      count = DG.clamp(count, r.type === 'trap' ? 0 : 1, r.type === 'hall' ? 9 : 6);
       const ds = DG.dist(r.cx, r.cy, start.cx, start.cy);
-      if (ds < 12) count = Math.min(count, 2);
+      if (ds < 24) count = Math.min(count, 3); // salas vizinhas do início são mais calmas
       const cells = innerCells(r, 1);
-      const eliteChance = floor >= 3 ? Math.min(0.28, 0.035 * floor) : floor === 2 ? 0.05 : 0;
+      const eliteChance = depth >= 3 ? Math.min(0.28, 0.035 * depth) : depth === 2 ? 0.05 : 0;
       for (let i = 0; i < count && cells.length; i++) {
         const [x, y] = cells.pop();
         take(x, y);
-        const type = rng.weighted(this.enemyPool(floor));
-        out.enemies.push({ type, x: x * 16 + 8, y: y * 16 + 12, elite: rng.chance(eliteChance), room: r.id });
+        const type = rng.weighted(this.enemyPool(depth));
+        out.enemies.push({ type, x: x * 16 + 8, y: y * 16 + 12, elite: rng.chance(eliteChance), depth });
         if (type === 'rat' && cells.length && rng.chance(0.6)) {
           const [x2, y2] = cells.pop();
           take(x2, y2);
-          out.enemies.push({ type: 'rat', x: x2 * 16 + 8, y: y2 * 16 + 12, elite: false, room: r.id });
+          out.enemies.push({ type: 'rat', x: x2 * 16 + 8, y: y2 * 16 + 12, elite: false, depth });
         }
       }
 
-      if (r === keyRoom) {
+      if (r.hasKey) {
         const c = innerCells(r, 1)[0] || [r.cx, r.cy];
         take(c[0], c[1]);
         add({ kind: 'key', x: c[0] * 16 + 8, y: c[1] * 16 + 10 });
         const g = innerCells(r, 1)[0];
         if (g) {
           take(g[0], g[1]);
-          out.enemies.push({ type: rng.weighted(this.enemyPool(floor)), x: g[0] * 16 + 8, y: g[1] * 16 + 12, elite: true, room: r.id, keyGuard: true });
+          out.enemies.push({ type: rng.weighted(this.enemyPool(depth)), x: g[0] * 16 + 8, y: g[1] * 16 + 12, elite: true, depth });
         }
       }
     }
 
-    // ----- alavanca da passagem secreta -----
-    if (dun.secret && rng.chance(0.65)) {
-      const rooms = rng.shuffle(dun.rooms.filter((r) => ['combat', 'library', 'storage', 'barracks'].includes(r.type)));
-      for (const r of rooms) {
-        const xs = [];
-        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
-          const wy = r.y - 1;
-          if (dun.grid[key(x, wy)] === 2 && !dun.secretCellIndex.has(key(x, wy)) && !out.objects.some((o) => o.kind === 'torch' && Math.abs(o.x - (x * 16 + 8)) < 12 && Math.abs(o.y - (wy * 16 + 14)) < 4)) xs.push(x);
-        }
-        if (xs.length) {
-          const x = rng.pick(xs);
-          add({ kind: 'lever', x: x * 16 + 8, y: (r.y - 1) * 16 + 15 });
-          break;
-        }
+    // ----- alavancas das passagens secretas (na parede de cima da sala indicada na planta) -----
+    for (const s of dun.secrets) {
+      if (s.lever === null) continue;
+      const r = dun.rooms[s.lever], wy = r.y - 1;
+      const xs = [];
+      for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+        const torch = out.objects.some((o) => o.kind === 'torch' && Math.abs(o.x - (x * 16 + 8)) < 12 && Math.abs(o.y - (wy * 16 + 14)) < 4);
+        if (dun.grid[key(x, wy)] === 2 && !dun.secretCellIndex.has(key(x, wy)) && !torch && dun.isFloorCell(x, r.y)) xs.push(x);
       }
+      if (xs.length) add({ kind: 'lever', secret: s.id, x: rng.pick(xs) * 16 + 8, y: wy * 16 + 15 });
     }
 
     // ----- armadilhas de corredor -----
@@ -314,14 +301,14 @@ DG.Populate = {
     const corridor = [];
     for (let y = 2; y < dun.H - 2; y++)
       for (let x = 2; x < dun.W - 2; x++) {
-        if (!dun.isFloorCell(x, y) || inRoom(x, y) || doorCells.has(key(x, y))) continue;
+        if (!dun.isFloorCell(x, y) || dun.tunnel[key(x, y)] || inRoom(x, y) || doorCells.has(key(x, y))) continue;
         if (DG.dist(x, y, start.cx, start.cy) < 10) continue;
         corridor.push([x, y]);
       }
     rng.shuffle(corridor);
     const g = (x, y) => dun.grid[key(x, y)];
-    let arrows = floor >= 2 ? Math.min(5, floor - 1) : 0;
-    let cspikes = floor >= 2 ? Math.min(6, floor) : 0;
+    let arrows = 1 + floor * 3;
+    let cspikes = 3 + floor * 3;
     const usedTrap = [];
     const farFromTraps = (x, y) => usedTrap.every((t) => Math.abs(t[0] - x) + Math.abs(t[1] - y) > 6);
     for (const [x, y] of corridor) {
@@ -352,8 +339,8 @@ DG.Populate = {
         }
       }
     }
-    if (floor >= 5) {
-      let fires = Math.min(4, floor - 4);
+    if (floor >= 2) {
+      let fires = floor * 3 - 2;
       for (const [x, y] of corridor) {
         if (fires <= 0) break;
         if (occ.has(key(x, y)) || !farFromTraps(x, y)) continue;
@@ -363,6 +350,20 @@ DG.Populate = {
         fires--;
       }
     }
+    this.applyVariants(out.enemies, dun.seed);
     return out;
+  },
+
+  /**
+   * Troca parte dos inimigos por variantes coloridas do mesmo tipo (DG.ENEMY_VARIANTS), conforme a profundidade.
+   * Usa um sorteio à parte: posições e quantidades não mudam, então os jogos salvos continuam valendo.
+   */
+  applyVariants(enemies, seed) {
+    const rng = new DG.RNG(seed ^ 0x51ab3c);
+    const ids = Object.keys(DG.ENEMY_VARIANTS);
+    for (const e of enemies) {
+      const options = ids.filter((id) => DG.ENEMY_VARIANTS[id].base === e.type && e.depth >= DG.ENEMY_VARIANTS[id].from);
+      if (options.length && rng.chance(options.length > 1 ? 0.55 : 0.4)) e.type = rng.pick(options);
+    }
   },
 };
