@@ -11,6 +11,18 @@ DG.Projectile = class {
     this.angle = Math.atan2(this.vy, this.vx);
   }
 
+  /** Altura em que o tiro aparece na tela. (x, y) é o ponto no chão, usado só contra paredes e objetos. */
+  get hy() {
+    return this.y - this.z;
+  }
+
+  /** O tiro, onde é desenhado, encosta no corpo do inimigo (dos pés à cabeça)? */
+  touches(e) {
+    const s = e.scale || 1;
+    const dy = this.hy - DG.clamp(this.hy, e.y - 12 * s, e.y - 4 * s);
+    return DG.dist2(this.x, dy, e.x, 0) <= (e.radius + this.radius) ** 2;
+  }
+
   update(dt, game) {
     this.t += dt;
     this.life -= dt;
@@ -37,7 +49,7 @@ DG.Projectile = class {
       if (this.owner === 'player' || this.owner === 'trap') {
         for (const e of game.enemies) {
           if (e.dead || this.hit.has(e)) continue;
-          if (DG.dist2(this.x, this.y, e.cx, e.cy) <= (e.radius + this.radius) ** 2) {
+          if (this.touches(e)) {
             this.hit.add(e);
             if (this.aoe) return this.finish(game, false);
             const n = DG.norm(this.vx, this.vy);
@@ -48,7 +60,7 @@ DG.Projectile = class {
       }
       if (this.owner !== 'player') {
         const p = game.player;
-        if (p.alive && DG.dist2(this.x, this.y, p.cx, p.cy) <= (5 + this.radius) ** 2) {
+        if (p.alive && DG.dist2(this.x, this.hy, p.cx, p.cy) <= (5 + this.radius) ** 2) {
           if (this.aoe) return this.finish(game, false);
           const n = DG.norm(this.vx, this.vy);
           DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 110, ky: n.y * 110, source: this.ownerName });
@@ -83,16 +95,16 @@ DG.Projectile = class {
       DG.Sfx.play('fire');
       if (enemyShot) {
         const p = game.player;
-        if (p.alive && DG.dist(this.x, this.y, p.cx, p.cy) <= this.aoe + 5) {
-          const n = DG.norm(p.cx - this.x, p.cy - this.y);
+        if (p.alive && DG.dist(this.x, this.hy, p.cx, p.cy) <= this.aoe + 5) {
+          const n = DG.norm(p.cx - this.x, p.cy - this.hy);
           DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.ownerName });
         }
       } else {
         for (const e of game.enemies) {
           if (e.dead) continue;
-          const d = DG.dist(this.x, this.y, e.cx, e.cy);
-          if (d <= this.aoe + e.radius) {
-            const n = DG.norm(e.cx - this.x, e.cy - this.y);
+          const d = DG.dist(this.x, this.hy, e.cx, e.cy);
+          if (d <= this.aoe + e.radius || this.hit.has(e)) {
+            const n = DG.norm(e.cx - this.x, e.cy - this.hy);
             const fall = this.hit.has(e) ? 1 : 0.75;
             DG.Combat.hitEnemy(game, e, this.dmg * fall, { kx: n.x * 140, ky: n.y * 140, fire: true });
           }

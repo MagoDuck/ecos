@@ -306,16 +306,21 @@ DG.Game = class {
   }
 
   // ------------------------------------------------------------------ eventos usados pelas entidades
+  /** Tempo de vida de um tiro do herói: alcança tudo o que aparece na tela (quem o detém é a parede). */
+  shotLife(speed) {
+    return Math.hypot(this.viewW, this.viewH) / speed;
+  }
+  // os tiros do herói saem do centro do corpo (y - 8), o mesmo ponto usado para mirar
   spawnArrow(owner, dir, dmg, o = {}) {
     this.projectiles.push(new DG.Projectile({
-      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 4, z: 8, vx: dir.x * (o.speed || 230), vy: dir.y * (o.speed || 230),
-      dmg, owner: 'player', kind: 'arrow', radius: o.big ? 4 : 3, pierce: o.pierce || 0, life: 0.9, big: !!o.big, knock: o.big ? 160 : 80,
+      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 6, z: 6, vx: dir.x * (o.speed || 230), vy: dir.y * (o.speed || 230),
+      dmg, owner: 'player', kind: 'arrow', radius: o.big ? 4 : 3, pierce: o.pierce || 0, life: this.shotLife(o.speed || 230), big: !!o.big, knock: o.big ? 160 : 80,
     }));
   }
   spawnFireball(owner, dir, dmg, o = {}) {
     this.projectiles.push(new DG.Projectile({
-      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 4, z: 8, vx: dir.x * (o.speed || 170), vy: dir.y * (o.speed || 170),
-      dmg, owner: 'player', kind: 'fireball', radius: o.meteor ? 6 : 3, aoe: o.aoe || 12, life: o.life || 1.0, scale: o.scale || 1, meteor: !!o.meteor, knock: 110,
+      x: owner.x + dir.x * 6, y: owner.y - 2 + dir.y * 6, z: 6, vx: dir.x * (o.speed || 170), vy: dir.y * (o.speed || 170),
+      dmg, owner: 'player', kind: 'fireball', radius: o.meteor ? 6 : 3, aoe: o.aoe || 12, life: o.life || this.shotLife(o.speed || 170), scale: o.scale || 1, meteor: !!o.meteor, knock: 110,
     }));
   }
   spawnEnemyFireball(owner, dir, dmg, o = {}) {

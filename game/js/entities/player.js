@@ -157,7 +157,7 @@ DG.Player = class extends DG.Actor {
     const mv = DG.norm(mx, my);
     const moving = mv.x || mv.y;
 
-    const mouseAtk = I.mouse.down && !game.uiBlocksMouse;
+    const mouseAtk = (I.mouse.down || I.mouse.clicked) && !game.uiBlocksMouse; // clicked: clique mais curto que um quadro
     const wantAttack = I.isDown('attack') || mouseAtk;
     const s0 = I.isPressed('skill1') || (I.mouse.rclicked && !game.uiBlocksMouse);
     const s1 = I.isPressed('skill2');
@@ -353,7 +353,7 @@ DG.Player = class extends DG.Actor {
         game.shake(1.5, 0.15);
         break;
       case 'meteor':
-        game.spawnFireball(this, d, this.atk * 3.2, { speed: 125, aoe: 44, scale: 3, life: 1.6, meteor: true });
+        game.spawnFireball(this, d, this.atk * 3.2, { speed: 125, aoe: 44, scale: 3, meteor: true });
         break;
     }
   }
