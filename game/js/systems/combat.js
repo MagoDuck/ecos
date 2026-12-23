@@ -8,7 +8,7 @@ DG.Combat = {
   hitEnemy(game, e, base, opts = {}) {
     if (!e || e.dead || e.invuln > 0) return 0;
     if (e.boss && e.state === 'dormant') return 0; // chefe adormecido é intocável
-    const p = game.player;
+    const p = opts.by || game.player; // herói que acertou
     let dmg = base * DG.rand.range(0.88, 1.12);
     let crit = false;
     if (!opts.trap && DG.rand.next() * 100 < p.crit) {
@@ -16,6 +16,7 @@ DG.Combat = {
       dmg *= 1.75;
     }
     dmg = Math.max(1, Math.round(this.reduce(dmg, e.def)));
+    if (!opts.trap) e.lastBy = p;
     e.takeHit(game, dmg, opts.kx || 0, opts.ky || 0);
     if (!opts.trap) p.stats.damage += dmg;
     if (!opts.trap && p.lifesteal > 0 && p.alive) {
@@ -30,8 +31,7 @@ DG.Combat = {
     return dmg;
   },
 
-  hitPlayer(game, base, opts = {}) {
-    const p = game.player;
+  hitPlayer(game, p, base, opts = {}) {
     if (!p.alive || p.invuln > 0 || game.godMode) return 0;
     let dmg = base * DG.rand.range(0.9, 1.1);
     let blocked = false;
@@ -60,6 +60,9 @@ DG.Combat = {
       p.state = 'dead';
       p.stateT = 0;
       p.deathHandled = false;
+      p.reviveT = 0;
+      p.queued = null;
+      p.interactTarget = null;
       p.stats.deaths++;
       game.lastKiller = opts.source || 'masmorra';
       DG.Sfx.play('death');

@@ -58,10 +58,11 @@ DG.Dungeon = class {
     return null;
   }
 
-  /** Campo de distâncias (BFS) a partir do jogador, usado pelos inimigos para contornar paredes. */
-  updateFlow(px, py, dt) {
+  /** Campo de distâncias (BFS) até o herói mais próximo, usado pelos inimigos para contornar paredes. */
+  updateFlow(heroes, dt) {
     this.flowTimer -= dt;
-    const t = this.idx(Math.floor(px / 16), Math.floor(py / 16));
+    const from = heroes.map((p) => this.idx(Math.floor(p.x / 16), Math.floor((p.y - 3) / 16)));
+    const t = from.join();
     if (t === this.flowTarget && this.flowTimer > 0) return;
     this.flowTarget = t;
     this.flowTimer = 0.4;
@@ -69,8 +70,10 @@ DG.Dungeon = class {
     f.fill(-1);
     const q = this.flowQueue;
     let qh = 0, qt = 0;
-    f[t] = 0;
-    q[qt++] = t;
+    for (const i of from) if (f[i] !== 0) {
+      f[i] = 0;
+      q[qt++] = i;
+    }
     const W = this.W;
     while (qh < qt) {
       const c = q[qh++];

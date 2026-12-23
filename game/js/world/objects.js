@@ -87,12 +87,12 @@ DG.Obj.Chest = class {
   interactRange() {
     return 22;
   }
-  interact(game) {
+  interact(game, by) {
     if (this.opened) return;
     this.opened = true;
     this.t = 0;
     DG.Sfx.play('chest');
-    game.player.stats.chests++;
+    by.stats.chests++;
     this.pending = 0.35;
   }
   update(dt, game) {
@@ -185,7 +185,7 @@ DG.Obj.Door = class {
   /** Algum personagem está na passagem? (não fecha em cima de ninguém) */
   occupied(game) {
     const b = { x: this.tx * 16, y: this.ty * 16, w: this.orient === 'H' ? 32 : 16, h: this.orient === 'H' ? 16 : 32 };
-    if (DG.rectsOverlap(b, game.player.box())) return true;
+    if (game.players.some((p) => DG.rectsOverlap(b, p.box()))) return true;
     return game.enemies.some((e) => !e.dead && DG.rectsOverlap(b, e.box()));
   }
   update(dt, game) {
@@ -197,8 +197,7 @@ DG.Obj.Door = class {
       }
     }
     if (!this.locked && !this.bossLock && this.target === 0) {
-      const p = game.player;
-      if (DG.dist(p.x, p.y - 4, this.x, this.y) < 30) this.open();
+      if (game.players.some((p) => p.alive && DG.dist(p.x, p.y - 4, this.x, this.y) < 30)) this.open();
       else for (const e of game.enemies) if (!e.dead && e.alerted && DG.dist(e.x, e.y - 4, this.x, this.y) < 24) { this.open(); break; }
     }
   }
@@ -236,11 +235,10 @@ DG.Obj.Spikes = class {
     else f = t < 2.85 ? 2 : 1;
     this.frame = f;
     const up = f >= 4;
-    if (up && !this.wasUp && DG.dist(this.x, this.y, game.player.x, game.player.y) < 120) DG.Sfx.play('spike');
+    if (up && !this.wasUp && game.heroDist(this.x, this.y) < 120) DG.Sfx.play('spike');
     this.wasUp = up;
     if (!up) return;
-    const p = game.player;
-    if (p.alive && Math.abs(p.x - this.x) < 7 && Math.abs(p.y - 2 - this.y) < 7) DG.Combat.hitPlayer(game, this.dmg, { source: 'Espinhos' });
+    for (const p of game.players) if (p.alive && Math.abs(p.x - this.x) < 7 && Math.abs(p.y - 2 - this.y) < 7) DG.Combat.hitPlayer(game, p, this.dmg, { source: 'Espinhos' });
     for (const e of game.enemies) if (!e.dead && !e.boss && !(e.trapT > game.time) && Math.abs(e.x - this.x) < 7 && Math.abs(e.y - 2 - this.y) < 7) {
       e.trapT = game.time + 0.6;
       DG.Combat.hitEnemy(game, e, this.dmg, { trap: true });
@@ -273,8 +271,7 @@ DG.Obj.FireTrap = class {
     if (this.warn && DG.rand.chance(dt * 12)) game.fx.smoke(this.x, this.y, 1, { alpha: 0.35, minF: 2, maxF: 3, life: 0.5 });
     if (this.active) {
       game.addLight(this.x, this.y - 6, 46, 0, 'o');
-      const p = game.player;
-      if (p.alive && Math.abs(p.x - this.x) < 8 && Math.abs(p.y - 3 - this.y) < 8) DG.Combat.hitPlayer(game, this.dmg, { source: 'Chamas' });
+      for (const p of game.players) if (p.alive && Math.abs(p.x - this.x) < 8 && Math.abs(p.y - 3 - this.y) < 8) DG.Combat.hitPlayer(game, p, this.dmg, { source: 'Chamas' });
       for (const e of game.enemies) if (!e.dead && !e.boss && !(e.trapT > game.time) && Math.abs(e.x - this.x) < 8 && Math.abs(e.y - 3 - this.y) < 8) {
         e.trapT = game.time + 0.7;
         DG.Combat.hitEnemy(game, e, this.dmg, { trap: true, fire: true });
@@ -303,10 +300,10 @@ DG.Obj.ArrowTrap = class {
     const c = Math.floor((game.time + this.phase) / this.period);
     if (c !== this.lastCycle) {
       this.lastCycle = c;
-      const p = game.player;
-      if (DG.dist(this.x, this.y, p.x, p.y) > 220) return;
+      const near = game.heroDist(this.x, this.y);
+      if (near > 220) return;
       game.projectiles.push(new DG.Projectile({ x: this.x + this.dx * 4, y: this.y + this.dy * 4 + (this.dy ? 0 : 6), z: this.dy ? 0 : 6, vx: this.dx * 170, vy: this.dy * 170, dmg: this.dmg, owner: 'trap', kind: 'arrow', life: 1.4, ownerName: 'Armadilha de flechas' }));
-      if (DG.dist(this.x, this.y, p.x, p.y) < 140) DG.Sfx.play('shoot');
+      if (near < 140) DG.Sfx.play('shoot');
     }
   }
   draw(ctx) {
@@ -421,7 +418,7 @@ DG.Obj.Trapdoor = class {
   }
   update(dt, game) {
     if (this.hidden) return;
-    if (!this.open && DG.dist(game.player.x, game.player.y, this.x, this.y) < 48) {
+    if (!this.open && game.heroDist(this.x, this.y) < 48) {
       this.open = true;
       this.t = 0;
       DG.Sfx.play('door');
@@ -470,8 +467,8 @@ DG.Obj.Pickup = class {
   interactRange() {
     return this.type === 'item' ? 16 : 0;
   }
-  interact(game) {
-    game.collect(this, true);
+  interact(game, by) {
+    game.collect(this, true, by);
   }
   update(dt, game) {
     this.t += dt;
@@ -494,16 +491,19 @@ DG.Obj.Pickup = class {
       this.vy *= Math.pow(0.02, dt);
       if (Math.abs(this.vx) + Math.abs(this.vy) < 1) this.vx = this.vy = 0;
     }
-    const p = game.player;
-    if (!p.alive || this.delay > 0) return;
-    const d = DG.dist(p.x, p.y - 4, this.x, this.y);
+    if (this.delay > 0 || !game.anyAlive) return;
     const auto = this.type !== 'item' || game.autoPickupItems;
-    if (auto && d < 30 && game.canCollect(this) && (d < 10 || game.dun.los(this.x, this.y - 2, p.x, p.y - 4))) {
+    let p = null, d = 30;
+    if (auto) for (const h of game.players) {
+      const hd = DG.dist(h.x, h.y - 4, this.x, this.y);
+      if (h.alive && hd < d && game.canCollect(this, h) && (hd < 10 || game.dun.los(this.x, this.y - 2, h.x, h.y - 4))) { p = h; d = hd; }
+    }
+    if (p) {
       const n = DG.norm(p.x - this.x, p.y - 4 - this.y);
       const s = 160 * dt * (1 - d / 40);
       this.x += n.x * Math.max(s, 1.2);
       this.y += n.y * Math.max(s, 1.2);
-      if (d < 7) game.collect(this, false);
+      if (d < 7) game.collect(this, false, p);
     }
     if (this.type === 'item' && this.item.rarity >= 2 && DG.rand.chance(dt * (2 + this.item.rarity * 2))) {
       game.fx.spawn({ x: this.x + DG.rand.range(-5, 5), y: this.y - DG.rand.range(2, 12), z: 0, vx: 0, vy: -10, vz: 0, g: 0, life: 0.6, color: DG.RARITY[this.item.rarity].color, size: 1 });

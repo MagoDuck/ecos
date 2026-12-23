@@ -32,6 +32,35 @@ então a pasta `game/` precisa ficar ao lado delas.
 | Pausa | Esc / P | — | botão de pausa |
 | Tela cheia | F11 | — | botão de tela cheia |
 
+Um controle de videogame (USB ou Bluetooth) também funciona: alavanca esquerda move, a direita mira, X ou RT ataca,
+Y e B usam as habilidades, A esquiva, RB interage, o direcional usa o cinto, Select abre o inventário, LB o mapa e
+Start pausa (nomes dos botões no padrão Xbox).
+
+### Cooperativo local (computador e notebook)
+
+Dois jogadores na mesma tela: menu inicial, *Cooperativo (2 jogadores)*. Cada um escolhe a sua classe (podem repetir).
+
+| Ação | Jogador 1 (teclado) | Jogador 2 (teclado) |
+|---|---|---|
+| Mover | WASD | setas |
+| Ataque | F ou botão esquerdo do mouse | J ou 1 do teclado numérico |
+| Habilidade 1 / 2 | G ou Q / H ou R | K / L ou 2 / 3 do numérico |
+| Esquiva | Espaço / Shift esquerdo | N / Shift direito ou 0 do numérico |
+| Interagir e reanimar | E | O ou Enter do numérico |
+| Poções e itens do cinto | 1 2 3 4 | 7 8 9 0 ou 7 8 9 - do numérico |
+| Inventário | Tab | I ou + do numérico |
+
+- **Controles:** com um controle conectado, ele vai para o jogador 2 e o jogador 1 fica com o teclado inteiro e o mouse;
+  com dois, cada um usa o seu. Dá para trocar na escolha de heróis (Tab) e na pausa. Muitos teclados não registram várias
+  teclas ao mesmo tempo: para jogar a dois por muito tempo, um controle ajuda bastante.
+- **Câmera:** segue o meio da dupla, mostra uma área maior e não deixa ninguém sair da tela.
+- **Queda:** quem fica sem vida cai; o parceiro encosta e segura *interagir* por 2,5 s para levantá-lo. Se os dois
+  caírem, a dupla gasta uma das 3 vidas. Derrotar o chefe ou descer de andar também levanta quem caiu.
+- **Da dupla:** ouro, chaves, vidas e experiência. Baús, elites e chefes rendem itens para a classe de cada um, e o
+  inventário tem *Dar ao parceiro* (G).
+- **Dificuldade:** inimigos com 1,4x e chefes com 1,7x de vida (ajuste em `DG.COOP`, em `js/game.js`).
+- O jogo salvo do cooperativo é separado do jogo de um jogador.
+
 No toque, ataques e habilidades miram sozinhos no inimigo visível mais próximo. Os controles de toque aparecem
 no primeiro toque na tela e somem ao usar o mouse ou o teclado. O jogo é feito para a tela deitada: com o
 aparelho em pé, ele pausa e pede para girar.

@@ -1,5 +1,6 @@
 'use strict';
 /* Herói controlado pelo jogador. */
+DG.PLAYER_COLORS = ['#5fc3ff', '#ffa53c'];
 DG.Player = class extends DG.Actor {
   constructor(clsId, saved) {
     super(0, 0);
@@ -19,6 +20,10 @@ DG.Player = class extends DG.Actor {
     this.lives = 3;
     this.stats = { kills: 0, gold: 0, chests: 0, secrets: 0, bosses: 0, time: 0, deaths: 0, damage: 0 };
     this.queued = null; // habilidade ou esquiva apertada no meio de outra ação: sai assim que ela termina
+    this.ctl = new DG.Controller('solo');
+    this.index = 0; // 0 = jogador 1, 1 = jogador 2 (cooperativo)
+    this.interactTarget = null;
+    this.reviveT = 0; // quanto falta para o parceiro levantar este herói
     this.hw = 4;
     this.hh = 3;
     if (saved) this.load(saved);
@@ -59,9 +64,11 @@ DG.Player = class extends DG.Actor {
       this.xp -= DG.xpForLevel(this.level);
       this.level++;
       this.recalc();
-      this.hp = this.maxHp;
-      this.mp = this.maxMp;
-      game.onLevelUp();
+      if (this.alive) {
+        this.hp = this.maxHp;
+        this.mp = this.maxMp;
+      }
+      game.onLevelUp(this);
     }
   }
 
@@ -89,6 +96,23 @@ DG.Player = class extends DG.Actor {
     return this.state !== 'dead';
   }
 
+  /** No cooperativo a tela é uma só: ninguém se afasta do parceiro a ponto de sair dela. */
+  blocked(game, x, y) {
+    return super.blocked(game, x, y) || this.tethered(game, x, y);
+  }
+  tethered(game, x, y) {
+    if (game.players.length < 2 || !this.alive) return false;
+    for (const o of game.players) {
+      if (o === this || !o.alive) continue;
+      const nx = Math.abs(x - o.x), ny = Math.abs(y - o.y);
+      if ((nx > game.tether.x && nx > Math.abs(this.x - o.x)) || (ny > game.tether.y && ny > Math.abs(this.y - o.y))) {
+        this.tetherHint = game.time;
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Mira: mouse (quando o comando veio do mouse) ou direção do personagem. */
   aimFrom(game, useMouse) {
     if (useMouse) {
@@ -96,6 +120,9 @@ DG.Player = class extends DG.Actor {
       const n = DG.norm(m.x - this.cx, m.y - this.cy);
       if (n.x || n.y) return n;
     }
+    const aim = this.ctl.aim; // alavanca direita do controle
+    if (aim) return aim;
+    if (this.ctl.assist) return this.assistAim(game);
     // no toque não há cursor: mira automática no inimigo visível mais próximo
     if (DG.Input.touchMode) {
       let best = null, bd = 150;
@@ -113,8 +140,24 @@ DG.Player = class extends DG.Actor {
     return this.face;
   }
 
+  /** Mira pela direção do herói, corrigida para o inimigo à vista que estiver quase na frente dele. */
+  assistAim(game) {
+    const f = Math.atan2(this.face.y, this.face.x);
+    let best = null, score = 1e9;
+    for (const e of game.enemies) {
+      if (e.dead || (e.boss && e.state === 'dormant')) continue;
+      const d = DG.dist(this.cx, this.cy, e.cx, e.cy);
+      if (d > 220) continue;
+      const off = Math.abs(DG.angleDiff(f, Math.atan2(e.cy - this.cy, e.cx - this.cx)));
+      if (off > 0.6 || d * (1 + off * 2) >= score || !game.dun.los(this.cx, this.cy, e.cx, e.cy)) continue;
+      score = d * (1 + off * 2);
+      best = e;
+    }
+    return best ? DG.norm(best.cx - this.cx, best.cy - this.cy) : this.face;
+  }
+
   update(dt, game) {
-    const I = DG.Input;
+    const I = DG.Input, C = this.ctl;
     for (const k in this.cd) if (this.cd[k] > 0) this.cd[k] -= dt;
     if (this.invuln > 0) this.invuln -= dt;
     if (this.flash > 0) this.flash -= dt;
@@ -124,7 +167,7 @@ DG.Player = class extends DG.Actor {
       this.stateT += dt;
       if (this.stateT > 1.8 && !this.deathHandled) {
         this.deathHandled = true;
-        game.onPlayerDeath();
+        game.onPlayerDeath(this);
       }
       return;
     }
@@ -147,24 +190,25 @@ DG.Player = class extends DG.Actor {
     }
 
     let mx = 0, my = 0;
-    if (I.isDown('left')) mx -= 1;
-    if (I.isDown('right')) mx += 1;
-    if (I.isDown('up')) my -= 1;
-    if (I.isDown('down')) my += 1;
-    if (I.stick) {
-      mx += I.stick.x;
-      my += I.stick.y;
+    if (C.isDown('left')) mx -= 1;
+    if (C.isDown('right')) mx += 1;
+    if (C.isDown('up')) my -= 1;
+    if (C.isDown('down')) my += 1;
+    const stick = C.stick;
+    if (stick) {
+      mx += stick.x;
+      my += stick.y;
     }
     const mv = DG.norm(mx, my);
     const moving = mv.x || mv.y;
 
     // clicked: clique mais curto que um quadro (no toque, um toque solto não ataca)
-    const mouseAtk = (I.mouse.down || (I.mouse.clicked && !I.touchMode)) && !game.uiBlocksMouse;
-    const wantAttack = I.isDown('attack') || mouseAtk;
-    const rclick = I.mouse.rclicked && !game.uiBlocksMouse;
-    if (I.isPressed('skill1') || rclick) this.queued = { act: 's0', t: 0.4, mouse: rclick };
-    else if (I.isPressed('skill2')) this.queued = { act: 's1', t: 0.4 };
-    else if (I.isPressed('dash')) this.queued = { act: 'dash', t: 0.4 };
+    const mouseAtk = C.mouse && (I.mouse.down || (I.mouse.clicked && !I.touchMode)) && !game.uiBlocksMouse;
+    const wantAttack = C.isDown('attack') || mouseAtk;
+    const rclick = C.mouse && I.mouse.rclicked && !game.uiBlocksMouse;
+    if (C.isPressed('skill1') || rclick) this.queued = { act: 's0', t: 0.4, mouse: rclick };
+    else if (C.isPressed('skill2')) this.queued = { act: 's1', t: 0.4 };
+    else if (C.isPressed('dash')) this.queued = { act: 'dash', t: 0.4 };
     else if (this.queued && (this.queued.t -= dt) <= 0) this.queued = null;
 
     this.stateT += dt;
@@ -209,7 +253,7 @@ DG.Player = class extends DG.Actor {
             if (e.dead || this.chargeHit.has(e)) continue;
             if (DG.dist(this.cx, this.cy, e.cx, e.cy) < 14 + e.radius) {
               this.chargeHit.add(e);
-              DG.Combat.hitEnemy(game, e, this.atk * 2.1, { kx: this.dashDir.x * 220, ky: this.dashDir.y * 220 });
+              DG.Combat.hitEnemy(game, e, this.atk * 2.1, { by: this, kx: this.dashDir.x * 220, ky: this.dashDir.y * 220 });
             }
           }
           game.hitBreakables(this.cx, this.cy, 16, null, 3);
@@ -240,7 +284,7 @@ DG.Player = class extends DG.Actor {
 
     // consumíveis
     DG.CONSUMABLE_ORDER.forEach((id, i) => {
-      if (I.isPressed('pot' + (i + 1))) this.useConsumable(game, id);
+      if (C.isPressed('pot' + (i + 1))) this.useConsumable(game, id);
     });
   }
 
@@ -269,7 +313,7 @@ DG.Player = class extends DG.Actor {
         const ea = Math.atan2(e.cy - this.cy, e.cx - this.cx);
         if (Math.abs(DG.angleDiff(ang, ea)) > a.arc && dist > 8) continue;
         if (!game.dun.los(this.cx, this.cy, e.cx, e.cy)) continue;
-        DG.Combat.hitEnemy(game, e, this.atk * a.mult, { kx: d.x * 130, ky: d.y * 130 });
+        DG.Combat.hitEnemy(game, e, this.atk * a.mult, { by: this, kx: d.x * 130, ky: d.y * 130 });
         any = true;
       }
       game.hitBreakables(this.cx + d.x * 12, this.cy + d.y * 12, 13, null, 1);
@@ -323,7 +367,7 @@ DG.Player = class extends DG.Actor {
           if (e.dead) continue;
           if (DG.dist(this.cx, this.cy, e.cx, e.cy) <= 36 + e.radius && game.dun.los(this.cx, this.cy, e.cx, e.cy)) {
             const k = DG.norm(e.cx - this.cx, e.cy - this.cy);
-            DG.Combat.hitEnemy(game, e, this.atk * 1.7, { kx: k.x * 220, ky: k.y * 220 });
+            DG.Combat.hitEnemy(game, e, this.atk * 1.7, { by: this, kx: k.x * 220, ky: k.y * 220 });
           }
         }
         game.hitBreakables(this.cx, this.cy, 34, null, 2);
@@ -406,7 +450,7 @@ DG.Player = class extends DG.Actor {
         break;
       case 'scroll': {
         for (const e of burn) {
-          DG.Combat.hitEnemy(game, e, this.atk * 3 + 10 * game.depthAt(this.x, this.y), { kx: 0, ky: 0, fire: true });
+          DG.Combat.hitEnemy(game, e, this.atk * 3 + 10 * game.depthAt(this.x, this.y), { by: this, kx: 0, ky: 0, fire: true });
           game.fx.burst(e.cx, e.cy, 10, ['#ff9f1c', '#ffd23f', '#ff5a1f']);
         }
         for (let k = 0; k < 40; k++) game.fx.burst(this.x + DG.rand.range(-120, 120), this.y + DG.rand.range(-80, 80), 1, ['#ff9f1c', '#ffd23f'], { speed: 30 });
@@ -421,7 +465,18 @@ DG.Player = class extends DG.Actor {
     return true;
   }
 
-  draw(ctx) {
+  draw(ctx, game) {
+    if (game && game.players.length > 1) {
+      // anel no chão com a cor do jogador
+      ctx.globalAlpha = this.alive ? 0.85 : 0.4;
+      ctx.strokeStyle = DG.PLAYER_COLORS[this.index];
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(DG.snap(this.x), DG.snap(this.y - 1), 8, 4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 1;
+    }
     let alpha = 1;
     if (this.invuln > 0 && this.state !== 'dash' && this.state !== 'charge' && this.state !== 'dead') alpha = Math.floor(this.invuln * 20) % 2 ? 0.45 : 1;
     if (this.state === 'dead') {

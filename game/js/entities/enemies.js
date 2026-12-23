@@ -130,13 +130,15 @@ DG.Enemy = class extends DG.Actor {
     }
     this.attackCd -= dt;
     this.specialCd -= dt;
-    const p = game.player;
-    const dist = DG.dist(this.x, this.y, p.x, p.y);
     this.losT -= dt;
-    if (this.losT <= 0) {
+    let p = this.prey;
+    if (!game.players.includes(p)) p = game.player;
+    if (this.losT <= 0 || (!p.alive && game.anyAlive)) {
       this.losT = 0.2 + DG.rand.range(0, 0.1);
-      this.hasLos = dist < 260 && game.dun.los(this.cx, this.cy, p.cx, p.cy);
+      p = this.pickPrey(game, p);
     }
+    this.prey = p;
+    const dist = DG.dist(this.x, this.y, p.x, p.y);
     if (this.hurtT > 0) {
       this.hurtT -= dt;
       this.play('Hurt', 10);
@@ -145,6 +147,31 @@ DG.Enemy = class extends DG.Actor {
     }
     this.applyKnock(game, dt);
     this.think(dt, game, p, dist);
+  }
+
+  /** Escolhe quem perseguir: o herói à vista mais próximo (no meio de um golpe, não troca de alvo). */
+  pickPrey(game, cur) {
+    const sees = (p) => DG.dist(this.x, this.y, p.x, p.y) < 260 && game.dun.los(this.cx, this.cy, p.cx, p.cy);
+    const busy = this.action || (this.state !== 'idle' && this.state !== 'chase' && this.state !== 'fight' && this.state !== 'dormant');
+    if (game.players.length < 2 || (busy && cur.alive)) {
+      this.hasLos = sees(cur);
+      return cur;
+    }
+    let best = null, score = 1e9, los = false;
+    for (const p of game.players) {
+      if (!p.alive) continue;
+      const v = sees(p);
+      const s = DG.dist(this.x, this.y, p.x, p.y) + (v ? 0 : 1000) - (p === cur ? 20 : 0);
+      if (s < score) { best = p; score = s; los = v; }
+    }
+    this.hasLos = los;
+    return best || cur;
+  }
+
+  /** Dois heróis em campo: monstros mais resistentes (o dano deles não muda). */
+  toughen(k) {
+    this.maxHp = Math.round(this.maxHp * k);
+    this.hp = this.maxHp;
   }
 
   think(dt, game, p, dist) {
@@ -251,7 +278,7 @@ DG.Enemy = class extends DG.Actor {
         if (this.stateT > 0.45) {
           this.state = 'charge';
           this.stateT = 0;
-          this.chargeHitDone = false;
+          this.chargeHit = new Set();
         }
         break;
       }
@@ -260,9 +287,10 @@ DG.Enemy = class extends DG.Actor {
         this.play('Walk', 16);
         const blocked = this.moveBy(game, this.chargeDir.x * 150 * dt, this.chargeDir.y * 150 * dt);
         if (DG.rand.chance(0.5)) game.fx.smoke(this.x, this.y - 2, 1, { alpha: 0.3, minF: 1, maxF: 2, life: 0.4 });
-        if (!this.chargeHitDone && DG.dist(this.cx, this.cy, p.cx, p.cy) < this.radius + 8) {
-          this.chargeHitDone = true;
-          DG.Combat.hitPlayer(game, this.dmg * 1.3, { kx: this.chargeDir.x * 200, ky: this.chargeDir.y * 200, source: this.name });
+        for (const h of game.players) {
+          if (this.chargeHit.has(h) || DG.dist(this.cx, this.cy, h.cx, h.cy) >= this.radius + 8) continue;
+          this.chargeHit.add(h);
+          DG.Combat.hitPlayer(game, h, this.dmg * 1.3, { kx: this.chargeDir.x * 200, ky: this.chargeDir.y * 200, source: this.name });
         }
         if (this.stateT > 0.45 || blocked) {
           this.state = 'chase';
@@ -333,7 +361,7 @@ DG.Enemy = class extends DG.Actor {
     const dist = DG.dist(this.cx, this.cy, p.cx, p.cy);
     if (dist <= d.range + 9 && p.alive && game.dun.los(this.cx, this.cy, p.cx, p.cy)) {
       const n = DG.norm(p.x - this.x, p.y - this.y);
-      DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.name, effect: d.effect });
+      DG.Combat.hitPlayer(game, p, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.name, effect: d.effect });
     }
   }
 

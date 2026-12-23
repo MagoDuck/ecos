@@ -16,8 +16,10 @@ DG.HUD = {
       U.text(ctx, t.str, s.x, s.y, { align: 'center', color: t.color, size: t.big ? 16 : 8 });
     }
     ctx.globalAlpha = 1;
+    if (g.coop) this.drawTags(ctx, g);
 
     // ---------- status (canto superior esquerdo) ----------
+    if (!g.coop) {
     const px = 4, py = 4, pw = 156, ph = 62;
     U.panel(ctx, px, py, pw, ph, 'header', 1);
     U.text(ctx, p.cls.name, px + 8, py + 5, { color: p.cls.color });
@@ -31,6 +33,7 @@ DG.HUD = {
     U.bar(ctx, px + 18, py + 50, pw - 26, p.xp / DG.xpForLevel(p.level), 'green', 8);
     U.icon(ctx, DG.ICON.star, px + 7, py + 50, 3);
     if (p.regenT > 0) U.icon(ctx, DG.ICON.plus, px + pw + 4, py + 4, 4);
+    }
 
     // ---------- minimapa + andar (canto superior direito) ----------
     const mw = 104, mh = 78, mx = W - mw - 4, my = 4;
@@ -47,6 +50,9 @@ DG.HUD = {
     U.text(ctx, 'Vidas', mx + 44, iy + 31, { color: '#c9b8a8' });
 
     // ---------- barra de ações (inferior central) ----------
+    let bar;
+    if (g.coop) bar = this.drawCoopPanels(ctx, g);
+    else {
     const slots = [
       { icon: p.cls.attack.type === 'melee' ? DG.ICON.sword : p.cls.attack.type === 'arrow' ? DG.ICON.up : DG.ICON.spark, key: 'J', cd: p.cd.attack / p.cls.attack.cd, set: 2 },
       { icon: p.cls.skills[0].icon, key: 'K', cd: p.cd.s0 / p.cls.skills[0].cd, set: 6, mana: p.cls.skills[0].mana },
@@ -60,7 +66,7 @@ DG.HUD = {
     const totalW = slots.reduce((a, s) => a + (s ? ss + gap : 8), -gap);
     let sx = Math.round(W / 2 - totalW / 2);
     const sy = H - ss - 14;
-    const bar = { x: sx - 6, y: sy - 6, w: totalW + 12, h: ss + 18 };
+    bar = { x: sx - 6, y: sy - 6, w: totalW + 12, h: ss + 18 };
     U.panel(ctx, bar.x, bar.y, bar.w, bar.h, 'plain', 1);
     g.hudRects.push(bar);
     const m = g.mouseUI();
@@ -88,11 +94,13 @@ DG.HUD = {
       sx += ss + gap;
     }
     if (hoverTip) this.slotTooltip(ctx, g, hoverTip);
+    }
 
     // ---------- chefe ----------
     if (g.boss && !g.boss.dead && g.boss.state !== 'dormant') {
       const b = g.boss;
-      const bw = Math.min(300, W - 40), bx = Math.round(W / 2 - bw / 2), by = bar.y - 34;
+      // a dois, os cantos de baixo são dos jogadores: a barra do chefe fica no alto
+      const bw = Math.min(300, g.coop ? W - 236 : W - 40), bx = Math.round(W / 2 - bw / 2), by = g.coop ? 10 : bar.y - 34;
       U.panel(ctx, bx - 6, by - 4, bw + 12, 32, 'strip', 2 + 1);
       U.text(ctx, b.name, W / 2, by, { align: 'center', color: '#ffd0d0' });
       U.bar(ctx, bx, by + 11, bw, b.hp / b.maxHp, 'red', 16, 1);
@@ -111,7 +119,7 @@ DG.HUD = {
     }
 
     // ---------- mensagens ----------
-    let my2 = bar.y - (g.boss ? 48 : 12);
+    let my2 = bar.y - (g.boss && !g.coop ? 48 : 12);
     for (let i = g.messages.length - 1; i >= 0; i--) {
       const msg = g.messages[i];
       ctx.globalAlpha = msg.t > 4 ? 5 - msg.t : 1;
@@ -121,10 +129,14 @@ DG.HUD = {
     ctx.globalAlpha = 1;
 
     // ---------- prompt de interação ----------
-    if (g.interactTarget && g.interactTarget.prompt && g.state === 'playing') {
-      const o = g.interactTarget;
+    const asked = new Map(); // objeto -> teclas de quem está perto dele
+    for (const h of g.players) {
+      const o = h.interactTarget;
+      if (o && o.prompt && g.state === 'playing') asked.set(o, [...(asked.get(o) || []), h.ctl.label('interact')]);
+    }
+    for (const [o, keys] of asked) {
       const s = g.worldToUI(o.x, o.y - 30);
-      const label = (DG.Input.touchMode ? '' : '[E] ') + o.prompt;
+      const label = (DG.Input.touchMode ? '' : keys.map((k) => '[' + k + '] ').join('')) + o.prompt;
       const w = U.width(ctx, label) + 12;
       U.panel(ctx, s.x - w / 2, s.y - 8, w, 18, 'strip', 1);
       U.text(ctx, label, s.x, s.y - 4, { align: 'center', color: '#ffe14a' });
@@ -142,6 +154,79 @@ DG.HUD = {
       if (b.sub) U.text(ctx, b.sub, W / 2, by + 22, { align: 'center', color: '#e8dcc8' });
       ctx.globalAlpha = 1;
     }
+  },
+
+  /** Cooperativo: quem é quem, aviso de tela e o andamento da reanimação. */
+  drawTags(ctx, g) {
+    const U = DG.UI;
+    for (const p of g.players) {
+      const s = g.worldToUI(p.x, p.y - 27);
+      if (p.alive) {
+        U.text(ctx, 'J' + (p.index + 1), s.x, s.y - 6, { align: 'center', color: DG.PLAYER_COLORS[p.index] });
+        if (g.time - (p.tetherHint ?? -9) < 0.6) U.text(ctx, 'Fiquem juntos!', s.x, s.y - 17, { align: 'center', color: '#ffe14a' });
+        continue;
+      }
+      const helper = p.reviver && p.reviver.alive ? p.reviver : null;
+      const label = helper ? 'Segure [' + helper.ctl.label('interact') + '] para levantar' : 'J' + (p.index + 1) + ' caiu!';
+      const w = U.width(ctx, label) + 12;
+      const y = s.y - 24; // acima das cabeças
+      U.panel(ctx, s.x - w / 2, y, w, 18, 'strip', 1);
+      U.text(ctx, label, s.x, y + 4, { align: 'center', color: helper ? '#ffe14a' : '#ff9a9a' });
+      if (p.reviveT > 0) U.bar(ctx, s.x - 30, y - 10, 60, p.reviveT / DG.COOP.reviveTime, 'green', 8);
+    }
+  },
+
+  /** Cooperativo: vida, mana, experiência, habilidades e cinto de cada jogador nos cantos de baixo. */
+  drawCoopPanels(ctx, g) {
+    const U = DG.UI, I = DG.Input, m = g.mouseUI();
+    const ss = 20, gap = 2, w = 8 * (ss + gap) + 6 - gap + 12, h = 72, y = g.uiH - h - 4;
+    for (const p of g.players) {
+      const x = p.index ? g.uiW - w - 4 : 4, C = p.ctl, col = DG.PLAYER_COLORS[p.index];
+      const r = { x, y, w, h };
+      g.hudRects.push(r);
+      ctx.globalAlpha = p.alive ? 1 : 0.6;
+      U.panel(ctx, x, y, w, h, 'plain', 1);
+      U.text(ctx, 'J' + (p.index + 1), x + 7, y + 6, { color: col });
+      U.text(ctx, p.alive ? p.cls.name : 'Caído', x + 22, y + 6, { color: p.alive ? p.cls.color : '#ff6b6b' });
+      U.text(ctx, 'Nv ' + p.level, x + w - 7, y + 6, { align: 'right', color: '#ffe14a' });
+      const bw = (w - 18) / 2;
+      U.bar(ctx, x + 7, y + 16, bw, p.hp / p.maxHp, 'red', 14);
+      U.text(ctx, Math.ceil(p.hp) + '/' + p.maxHp, x + 7 + bw / 2, y + 19, { align: 'center' });
+      U.bar(ctx, x + 11 + bw, y + 16, bw, p.mp / p.maxMp, 'blue', 14);
+      U.text(ctx, Math.floor(p.mp) + '/' + p.maxMp, x + 11 + bw * 1.5, y + 19, { align: 'center' });
+      ctx.fillStyle = '#1a1424';
+      ctx.fillRect(x + 7, y + 32, w - 14, 3);
+      ctx.fillStyle = '#7fd06a';
+      ctx.fillRect(x + 7, y + 32, Math.round((w - 14) * DG.clamp(p.xp / DG.xpForLevel(p.level), 0, 1)), 3);
+      const a = p.cls.attack, sk = p.cls.skills;
+      const slots = [
+        { icon: a.type === 'melee' ? DG.ICON.sword : a.type === 'arrow' ? DG.ICON.up : DG.ICON.spark, key: 'attack', cd: p.cd.attack / a.cd, set: 2 },
+        { icon: sk[0].icon, key: 'skill1', cd: p.cd.s0 / sk[0].cd, set: 6, mana: sk[0].mana },
+        { icon: sk[1].icon, key: 'skill2', cd: p.cd.s1 / sk[1].cd, set: 6, mana: sk[1].mana },
+        { icon: DG.ICON.boot, key: 'dash', cd: p.cd.dash / 0.75, set: 5 },
+        ...DG.CONSUMABLE_ORDER.map((id, i) => ({ icon: DG.CONSUMABLES[id].icon, key: 'pot' + (i + 1), count: p.inv.belt[id], cons: id, set: [1, 6, 4, 3][i] })),
+      ];
+      let sx = x + 6;
+      const sy = y + 38;
+      slots.forEach((s, i) => {
+        if (i === 4) sx += 6;
+        const off = (s.mana && p.mp < s.mana) || s.count === 0;
+        U.slot(ctx, sx, sy, ss, s.mana && off ? 3 : 1, 'slotDark');
+        ctx.globalAlpha = s.count === 0 || !p.alive ? 0.35 : 1;
+        U.icon(ctx, s.icon, sx + 2, sy + 2, s.mana && off ? 7 : s.set, 2);
+        ctx.globalAlpha = 1;
+        if (s.cd > 0) {
+          ctx.fillStyle = 'rgba(8,6,16,0.7)';
+          const hh = Math.round((ss - 4) * DG.clamp(s.cd, 0, 1));
+          ctx.fillRect(sx + 2, sy + 2 + (ss - 4 - hh), ss - 4, hh);
+        }
+        U.text(ctx, C.label(s.key), sx + ss / 2, sy + ss + 2, { align: 'center', color: '#bfb7a8' });
+        if (s.count !== undefined) U.text(ctx, '' + s.count, sx + ss - 1, sy + ss - 8, { align: 'right', color: s.count ? '#ffffff' : '#8d8a9a' });
+        if (s.cons && g.state === 'playing' && p.alive && I.mouse.clicked && U.inRect(m.x, m.y, sx, sy, ss, ss)) p.useConsumable(g, s.cons);
+        sx += ss + gap;
+      });
+    }
+    return { x: 4, y, w, h };
   },
 
   slotTooltip(ctx, g, h) {
@@ -201,7 +286,7 @@ DG.HUD = {
       this.miniT = 0.25;
       this.miniDun = g.dun;
     }
-    const d = g.dun, p = g.player;
+    const d = g.dun, p = g.focus();
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
@@ -230,7 +315,7 @@ DG.HUD = {
       else if (o instanceof DG.Obj.Pickup && o.type === 'key') mark(o.x, o.y, '#ffe14a', sz + 1);
     }
     for (const e of g.enemies) if (!e.dead && e.seen) mark(e.x, e.y, e.boss ? '#ff3030' : '#e8434b', e.boss ? sz + 2 : sz);
-    if (Math.floor(g.realTime * 3) % 2 === 0 || full) mark(p.x, p.y, '#ffffff', sz + 1);
+    for (const h of g.players) if (Math.floor(g.realTime * 3) % 2 === 0 || full) mark(h.x, h.y, g.coop ? DG.PLAYER_COLORS[h.index] : '#ffffff', sz + 1);
     ctx.restore();
   },
 };

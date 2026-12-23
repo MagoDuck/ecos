@@ -68,8 +68,8 @@ DG.Boss = class extends DG.Enemy {
     if (this.state === 'dormant') {
       this.play('Idle', 5);
       const r = game.dun.rooms[this.room];
-      const tx = p.x / 16, ty = p.y / 16;
-      if (tx > r.x + 0.5 && tx < r.x + r.w - 0.5 && ty > r.y + 1 && ty < r.y + r.h - 0.5) {
+      const inside = (h) => h.alive && h.x / 16 > r.x + 0.5 && h.x / 16 < r.x + r.w - 0.5 && h.y / 16 > r.y + 1 && h.y / 16 < r.y + r.h - 0.5;
+      if (game.players.some(inside)) {
         this.state = 'intro';
         this.stateT = 0;
         game.onBossAwake(this);
@@ -108,6 +108,15 @@ DG.Boss = class extends DG.Enemy {
     this.nextAction = delay;
   }
 
+  /** Fere todos os heróis a menos de r pixels (cada um é empurrado para longe do chefe). */
+  hitAround(game, r, dmg, knock) {
+    for (const h of game.players) {
+      if (DG.dist(this.x, this.y, h.x, h.y) >= r) continue;
+      const n = DG.norm(h.x - this.x, h.y - this.y);
+      DG.Combat.hitPlayer(game, h, dmg, { kx: n.x * knock, ky: n.y * knock, source: this.name });
+    }
+  }
+
   /** Perseguição padrão + golpe corpo a corpo. */
   chase(dt, game, p, dist, enr) {
     const keep = this.bdef.id === 'archshaman' ? 90 : 0;
@@ -140,10 +149,7 @@ DG.Boss = class extends DG.Enemy {
     if (!this.struck && this.actionT > 0.3) {
       this.struck = true;
       DG.Sfx.play('swing');
-      if (DG.dist(this.x, this.y, p.x, p.y) < this.radius + 20) {
-        const n = DG.norm(p.x - this.x, p.y - this.y);
-        DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 220, ky: n.y * 220, source: this.name });
-      }
+      this.hitAround(game, this.radius + 20, this.dmg, 220);
     }
     if (this.actionT > 0.5) {
       this.attackCd = 0.8;
@@ -183,16 +189,17 @@ DG.Boss = class extends DG.Enemy {
       this.setFacing(this.aim.x, this.aim.y);
       if (Math.floor(this.actionT * 14) % 2) this.flash = 0.05;
       this.telegraph = { type: 'line', len: 130 };
-      this.dashHit = false;
+      this.dashHit = new Set();
       return;
     }
     this.telegraph = null;
     this.play('Walk', 18);
     const blocked = this.moveBy(game, this.aim.x * 260 * dt, this.aim.y * 260 * dt);
     game.fx.smoke(this.x, this.y - 2, 1, { alpha: 0.35, minF: 1, maxF: 2 });
-    if (!this.dashHit && DG.dist(this.x, this.y, p.x, p.y) < this.radius + 8) {
-      this.dashHit = true;
-      DG.Combat.hitPlayer(game, this.dmg * 1.4, { kx: this.aim.x * 260, ky: this.aim.y * 260, source: this.name });
+    for (const h of game.players) {
+      if (this.dashHit.has(h) || DG.dist(this.x, this.y, h.x, h.y) >= this.radius + 8) continue;
+      this.dashHit.add(h);
+      DG.Combat.hitPlayer(game, h, this.dmg * 1.4, { kx: this.aim.x * 260, ky: this.aim.y * 260, source: this.name });
     }
     if (blocked || this.actionT > 1.15) {
       if (blocked) {
@@ -241,7 +248,7 @@ DG.Boss = class extends DG.Enemy {
       game.fx.smoke(this.x, this.y, 10, { alpha: 0.6 });
       game.addHazard({ type: 'ring', x: this.x, y: this.y - 2, r: 8, maxR: 130, speed: 170, dmg: this.dmg * 1.1, color: '#d8b080', owner: this.name });
       if (this.phase >= 3) game.addHazard({ type: 'ring', x: this.x, y: this.y - 2, r: 8, maxR: 130, speed: 110, dmg: this.dmg, color: '#d8b080', owner: this.name, delay: 0.35 });
-      if (DG.dist(this.x, this.y, p.x, p.y) < 30) DG.Combat.hitPlayer(game, this.dmg * 1.3, { kx: 0, ky: 0, source: this.name });
+      this.hitAround(game, 30, this.dmg * 1.3, 0);
     }
     if (this.actionT > 1.1) this.endAction(1);
   }
@@ -257,7 +264,7 @@ DG.Boss = class extends DG.Enemy {
     if (this.whirlT <= 0) {
       this.whirlT = 0.3;
       DG.Sfx.play('swing');
-      if (DG.dist(this.x, this.y, p.x, p.y) < this.radius + 18) DG.Combat.hitPlayer(game, this.dmg * 0.7, { kx: n.x * 180, ky: n.y * 180, source: this.name });
+      this.hitAround(game, this.radius + 18, this.dmg * 0.7, 180);
     }
     game.fx.smoke(this.x, this.y - 4, 1, { alpha: 0.25, minF: 1, maxF: 2 });
     if (this.actionT > 2.6) this.endAction(1.3);

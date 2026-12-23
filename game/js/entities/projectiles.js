@@ -38,7 +38,7 @@ DG.Projectile = class {
       }
       // objetos sólidos (caixas quebram com projéteis do herói)
       for (const o of game.solids) {
-        if (o === game.player || !o.solidBox || o.isActor) continue;
+        if (!o.solidBox || o.isActor) continue;
         const b = o.solidBox;
         if (this.x >= b.x && this.x <= b.x + b.w && this.y >= b.y - 6 && this.y <= b.y + b.h) {
           if (o.breakable && this.owner === 'player') o.damage(game, 1);
@@ -53,17 +53,17 @@ DG.Projectile = class {
             this.hit.add(e);
             if (this.aoe) return this.finish(game, false);
             const n = DG.norm(this.vx, this.vy);
-            DG.Combat.hitEnemy(game, e, this.dmg, { kx: n.x * this.knock, ky: n.y * this.knock, trap: this.owner === 'trap' });
+            DG.Combat.hitEnemy(game, e, this.dmg, { by: this.by, kx: n.x * this.knock, ky: n.y * this.knock, trap: this.owner === 'trap' });
             if (this.pierce-- <= 0) return this.finish(game, false);
           }
         }
       }
       if (this.owner !== 'player') {
-        const p = game.player;
-        if (p.alive && DG.dist2(this.x, this.hy, p.cx, p.cy) <= (5 + this.radius) ** 2) {
+        for (const p of game.players) {
+          if (!p.alive || DG.dist2(this.x, this.hy, p.cx, p.cy) > (5 + this.radius) ** 2) continue;
           if (this.aoe) return this.finish(game, false);
           const n = DG.norm(this.vx, this.vy);
-          DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 110, ky: n.y * 110, source: this.ownerName });
+          DG.Combat.hitPlayer(game, p, this.dmg, { kx: n.x * 110, ky: n.y * 110, source: this.ownerName });
           return this.finish(game, false);
         }
       }
@@ -94,10 +94,10 @@ DG.Projectile = class {
       if (this.meteor) game.shake(3, 0.25);
       DG.Sfx.play('fire');
       if (enemyShot) {
-        const p = game.player;
-        if (p.alive && DG.dist(this.x, this.hy, p.cx, p.cy) <= this.aoe + 5) {
+        for (const p of game.players) {
+          if (!p.alive || DG.dist(this.x, this.hy, p.cx, p.cy) > this.aoe + 5) continue;
           const n = DG.norm(p.cx - this.x, p.cy - this.hy);
-          DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.ownerName });
+          DG.Combat.hitPlayer(game, p, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.ownerName });
         }
       } else {
         for (const e of game.enemies) {
@@ -106,7 +106,7 @@ DG.Projectile = class {
           if (d <= this.aoe + e.radius || this.hit.has(e)) {
             const n = DG.norm(e.cx - this.x, e.cy - this.hy);
             const fall = this.hit.has(e) ? 1 : 0.75;
-            DG.Combat.hitEnemy(game, e, this.dmg * fall, { kx: n.x * 140, ky: n.y * 140, fire: true });
+            DG.Combat.hitEnemy(game, e, this.dmg * fall, { by: this.by, kx: n.x * 140, ky: n.y * 140, fire: true });
           }
         }
         game.hitBreakables(this.x, this.y, this.aoe, null, this.meteor ? 3 : 1);

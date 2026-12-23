@@ -5,6 +5,25 @@
  * lança raios do olho do herói para cada ponta dessas bordas e monta o polígono do que ele enxerga.
  * O polígono é "estrelado" a partir do olho, então testar se um ponto é visível é uma busca binária por ângulo.
  */
+DG.VisionGroup = class {
+  /** O que os heróis enxergam juntos (um DG.Vision para cada herói de pé). */
+  constructor() {
+    this.list = [];
+  }
+  get ready() {
+    return this.list.length > 0 && this.list[0].ang.length >= 3;
+  }
+  sees(x, y) {
+    return this.list.some((v) => v.sees(x, y));
+  }
+  seesActor(e) {
+    return this.list.some((v) => v.seesActor(e));
+  }
+  cut(ctx, cx, cy) {
+    for (const v of this.list) v.cut(ctx, cx, cy);
+  }
+};
+
 DG.Vision = class {
   constructor() {
     this.ox = 0;

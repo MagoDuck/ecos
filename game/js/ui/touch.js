@@ -33,7 +33,7 @@ DG.Touch = {
 
   setMode(on) {
     const I = DG.Input;
-    if (I.touchMode === on) return;
+    if (I.touchMode === on || (on && this.game.coop)) return; // o cooperativo é só de computador
     I.touchMode = on;
     if (!on) this.releaseAll();
     this.game.resize();
@@ -78,7 +78,7 @@ DG.Touch = {
 
   inGame() {
     const g = this.game;
-    return g.state === 'playing' && g.player && g.player.alive;
+    return g.state === 'playing' && g.player && g.player.alive && !g.coop;
   },
 
   onStart(e) {
