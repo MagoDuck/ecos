@@ -470,9 +470,22 @@ DG.Obj.Pickup = class {
   interact(game, by) {
     game.collect(this, true, by);
   }
+  /** Caiu dentro de uma parede (quem o deixou estava encostado nela): vai para o chão livre mais próximo. */
+  settle(game) {
+    const closed = (x, y) => game.dun.secrets.some((s) => !s.open && s.path.some((c) => c[0] === Math.floor(x / 16) && c[1] === Math.floor(y / 16)));
+    for (let r = 2; r <= 40; r += 2)
+      for (let k = 0; k < 8; k++) {
+        const a = Math.PI / 2 + (k * Math.PI) / 4, x = this.x + Math.cos(a) * r, y = this.y + Math.sin(a) * r;
+        if (game.dun.solidAt(x, y - 2) || closed(x, y - 2)) continue; // nem dentro de um túnel secreto fechado
+        this.x = x;
+        this.y = y;
+        return;
+      }
+  }
   update(dt, game) {
     this.t += dt;
     this.delay -= dt;
+    if (game.dun.solidAt(this.x, this.y - 2)) this.settle(game);
     if (this.vz || this.z > 0) {
       this.vz -= 300 * dt;
       this.z += this.vz * dt;

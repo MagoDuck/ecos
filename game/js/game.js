@@ -161,6 +161,8 @@ DG.Game = class {
     }
   }
   save() {
+    // cair sem vidas acaba com a jornada, mesmo que se saia antes da tela de morte
+    if (!this.anyAlive && this.player.lives <= 0) return this.clearSave();
     try {
       const s = { difficulty: this.difficulty, dead: !this.anyAlive, player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() };
       if (this.coop) {
@@ -184,6 +186,10 @@ DG.Game = class {
   continueRun(coop = false) {
     try {
       const s = JSON.parse(localStorage.getItem(this.saveKey(coop)));
+      if (s.dead && s.player.lives <= 0) {
+        localStorage.removeItem(this.saveKey(coop));
+        return this.screens.open('title');
+      }
       this.difficulty = DG.DIFFICULTY[s.difficulty] ? s.difficulty : 'normal'; // saves antigos não têm dificuldade
       this.setPlayers([s.player, s.player2].filter(Boolean).map((d) => new DG.Player(d.clsId, d)));
       this.goToFloor(s.floor, s.floorState, s.down);
