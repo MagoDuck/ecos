@@ -48,7 +48,6 @@ DG.PATH = (() => {
       icons: (n) => `4 GUI/3 Icons/Iconset${n}.png`,
       logo: '4 GUI/6 Logo/1.png',
       fog: '4 GUI/Fog.png',
-      font: '4 GUI/TinyFontCraftpixPixel.otf',
     },
   };
 })();
@@ -76,7 +75,6 @@ DG.Assets = {
   total: 0,
   loaded: 0,
   failed: [],
-  fontFamily: 'monospace',
 
   list() {
     const P = DG.PATH;
@@ -96,7 +94,7 @@ DG.Assets = {
 
   load(onProgress) {
     const paths = this.list();
-    this.total = paths.length + 1; // +1 fonte
+    this.total = paths.length;
     const step = () => onProgress && onProgress(this.loaded / this.total);
     const imgs = paths.map(
       (p) =>
@@ -124,35 +122,7 @@ DG.Assets = {
           this.images[p] = im;
         })
     );
-    return Promise.all([...imgs, this.loadFont().then(() => { this.loaded++; step(); })]);
-  },
-
-  /** Fonte do pacote. Navegadores bloqueiam fontes via file:// — nesse caso usa a cópia embutida (font_fallback.js). */
-  async loadFont() {
-    const tryFace = async (src) => {
-      const face = new FontFace('CraftpixTiny', src);
-      await face.load();
-      document.fonts.add(face);
-      this.fontFamily = 'CraftpixTiny';
-    };
-    try {
-      await tryFace(`url("${encodeURI(DG.ASSET_ROOT + DG.PATH.gui.font)}")`);
-      return;
-    } catch (e) {
-      /* tenta a cópia embutida */
-    }
-    try {
-      await new Promise((res, rej) => {
-        const s = document.createElement('script');
-        s.src = 'js/data/font_fallback.js';
-        s.onload = res;
-        s.onerror = rej;
-        document.head.appendChild(s);
-      });
-      if (DG.FONT_DATA_URL) await tryFace(`url(${DG.FONT_DATA_URL})`);
-    } catch (e) {
-      console.warn('Fonte em pixel indisponível; usando monospace.');
-    }
+    return Promise.all(imgs);
   },
 
   get(p) {

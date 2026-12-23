@@ -19,5 +19,5 @@ Controles, conteúdo e estrutura do código: veja [game/README.md](game/README.m
 
 ## Créditos
 
-Sprites, tileset, interface e fonte: pacote gratuito da [Craftpix](https://craftpix.net), nas pastas
+Sprites, tileset e interface: pacote gratuito da [Craftpix](https://craftpix.net), nas pastas
 `1 Characters`, `2 Dungeon Tileset`, `3 Dungeon Enemies` e `4 GUI`. Licença: https://craftpix.net/file-licenses/

@@ -8,12 +8,13 @@ DG.HUD = {
     const p = g.player, U = DG.UI;
     const W = g.uiW, H = g.uiH;
     g.hudRects = [];
+    let hoverTip = null;
 
     // ---------- textos flutuantes (coordenadas do mundo) ----------
     for (const t of g.fx.texts) {
       const s = g.worldToUI(t.x, t.y);
       ctx.globalAlpha = Math.min(1, t.life / (t.life0 * 0.4));
-      U.text(ctx, t.str, s.x, s.y, { align: 'center', color: t.color, size: t.big ? 16 : 8 });
+      U.text(ctx, t.str, s.x, s.y, { align: 'center', color: t.color, size: t.big ? 16 : 8, outline: true });
     }
     ctx.globalAlpha = 1;
     if (g.coop) this.drawTags(ctx, g);
@@ -44,10 +45,12 @@ DG.HUD = {
     U.text(ctx, 'Andar ' + g.floor + '/' + DG.FINAL_FLOOR, mx + mw / 2, iy + 5, { align: 'center', color: '#ffe14a' });
     U.icon(ctx, DG.ICON.gem, mx + 7, iy + 18, 3);
     U.text(ctx, DG.fmt(p.inv.gold), mx + 18, iy + 18, { color: '#ffe9a0' });
-    U.icon(ctx, DG.ICON.key, mx + 62, iy + 18, p.inv.keys ? 3 : 7);
-    U.text(ctx, 'x' + p.inv.keys, mx + 73, iy + 18, { color: p.inv.keys ? '#ffe14a' : '#8d8a9a' });
+    ctx.globalAlpha = p.inv.keys ? 1 : 0.5;
+    U.icon(ctx, DG.ICON.key, mx + 62, iy + 18, 3);
+    ctx.globalAlpha = 1;
+    U.text(ctx, 'x' + p.inv.keys, mx + 73, iy + 18, { color: p.inv.keys ? '#ffe14a' : '#b4b0c2' });
     for (let i = 0; i < 3; i++) U.icon(ctx, DG.ICON.heart, mx + 7 + i * 11, iy + 31, i < p.lives ? 1 : 7);
-    U.text(ctx, 'Vidas', mx + 44, iy + 31, { color: '#c9b8a8' });
+    U.text(ctx, 'Vidas', mx + 44, iy + 31, { color: '#e0d4c4' });
 
     // ---------- barra de ações (inferior central) ----------
     let bar;
@@ -70,7 +73,7 @@ DG.HUD = {
     U.panel(ctx, bar.x, bar.y, bar.w, bar.h, 'plain', 1);
     g.hudRects.push(bar);
     const m = g.mouseUI();
-    let hoverTip = null;
+    hoverTip = null;
     for (const s of slots) {
       if (!s) { sx += 8; continue; }
       const noMana = s.mana && p.mp < s.mana;
@@ -84,16 +87,15 @@ DG.HUD = {
         const hh = Math.round((ss - 4) * DG.clamp(s.cd, 0, 1));
         ctx.fillRect(sx + 2, sy + 2 + (ss - 4 - hh), ss - 4, hh);
       }
-      U.text(ctx, s.key, sx + 1, sy + ss + 1, { size: 8, color: '#bfb7a8' });
-      if (s.count !== undefined) U.text(ctx, '' + s.count, sx + ss - 2, sy + ss - 9, { align: 'right', color: empty ? '#8d8a9a' : '#ffffff' });
-      if (s.mana) U.text(ctx, '' + s.mana, sx + ss - 2, sy + 1, { align: 'right', color: '#7fc8ff' });
+      U.text(ctx, s.key, sx + 1, sy + ss + 1, { size: 8, color: '#e0d4c4' });
+      if (s.count !== undefined) U.text(ctx, '' + s.count, sx + ss - 2, sy + ss - 9, { align: 'right', outline: true, color: empty ? '#b4b0c2' : '#ffffff' });
+      if (s.mana) U.text(ctx, '' + s.mana, sx + ss - 2, sy + 1, { align: 'right', outline: true, color: '#7fc8ff' });
       if (g.state === 'playing' && U.inRect(m.x, m.y, sx, sy, ss, ss)) {
         hoverTip = { x: sx, y: sy, s };
         if (s.cons && DG.Input.mouse.clicked) p.useConsumable(g, s.cons);
       }
       sx += ss + gap;
     }
-    if (hoverTip) this.slotTooltip(ctx, g, hoverTip);
     }
 
     // ---------- chefe ----------
@@ -113,7 +115,7 @@ DG.HUD = {
       ctx.globalAlpha = Math.min(1, g.targetT * 2);
       U.panel(ctx, tx, ty, tw, 30, 'plain', e.elite ? 4 : 1);
       U.text(ctx, e.name, tx + 6, ty + 5, { color: e.elite ? '#ffb070' : '#f2ead8' });
-      U.text(ctx, 'Nv ' + e.level, tx + tw - 6, ty + 5, { align: 'right', color: '#c9b8a8' });
+      U.text(ctx, 'Nv ' + e.level, tx + tw - 6, ty + 5, { align: 'right', color: '#e0d4c4' });
       U.bar(ctx, tx + 6, ty + 15, tw - 12, Math.max(0, e.hp) / e.maxHp, 'red', 8);
       ctx.globalAlpha = 1;
     }
@@ -123,10 +125,11 @@ DG.HUD = {
     for (let i = g.messages.length - 1; i >= 0; i--) {
       const msg = g.messages[i];
       ctx.globalAlpha = msg.t > 4 ? 5 - msg.t : 1;
-      U.text(ctx, msg.text, 8, my2, { color: msg.color });
+      U.text(ctx, msg.text, 8, my2, { color: msg.color, outline: true });
       my2 -= 11;
     }
     ctx.globalAlpha = 1;
+    if (hoverTip) this.slotTooltip(ctx, g, hoverTip); // por cima das mensagens
 
     // ---------- prompt de interação ----------
     const asked = new Map(); // objeto -> teclas de quem está perto dele
@@ -220,8 +223,8 @@ DG.HUD = {
           const hh = Math.round((ss - 4) * DG.clamp(s.cd, 0, 1));
           ctx.fillRect(sx + 2, sy + 2 + (ss - 4 - hh), ss - 4, hh);
         }
-        U.text(ctx, C.label(s.key), sx + ss / 2, sy + ss + 2, { align: 'center', color: '#bfb7a8' });
-        if (s.count !== undefined) U.text(ctx, '' + s.count, sx + ss - 1, sy + ss - 8, { align: 'right', color: s.count ? '#ffffff' : '#8d8a9a' });
+        U.text(ctx, C.label(s.key), sx + ss / 2, sy + ss + 2, { align: 'center', color: '#e0d4c4' });
+        if (s.count !== undefined) U.text(ctx, '' + s.count, sx + ss - 1, sy + ss - 8, { align: 'right', outline: true, color: s.count ? '#ffffff' : '#b4b0c2' });
         if (s.cons && g.state === 'playing' && p.alive && I.mouse.clicked && U.inRect(m.x, m.y, sx, sy, ss, ss)) p.useConsumable(g, s.cons);
         sx += ss + gap;
       });

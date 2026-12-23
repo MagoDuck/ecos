@@ -237,7 +237,7 @@ DG.Touch = {
         const sc = b.r >= 24 ? 3 : 2;
         U.icon(ctx, b.icon, b.x - 4 * sc, b.y - 4 * sc, noMana ? 7 : b.set, sc);
       }
-      if (b.mana) U.text(ctx, '' + b.mana, b.x + b.r - 2, b.y + b.r - 8, { align: 'right', size: 8, color: '#7fc8ff' });
+      if (b.mana) U.text(ctx, '' + b.mana, b.x + b.r - 2, b.y + b.r - 8, { align: 'right', outline: true, size: 8, color: '#7fc8ff' });
       ctx.globalAlpha = 1;
     }
   },
@@ -280,7 +280,7 @@ DG.Touch = {
     ctx.strokeRect(-12, -20, 24, 40);
     ctx.restore();
     DG.UI.text(ctx, 'Gire o aparelho', W / 2, H / 2 + 6, { align: 'center', size: 16, color: '#ffe14a' });
-    DG.UI.text(ctx, 'O jogo é feito para a tela deitada.', W / 2, H / 2 + 28, { align: 'center', color: '#c9b8a8' });
+    DG.UI.text(ctx, 'O jogo é feito para a tela deitada.', W / 2, H / 2 + 28, { align: 'center', color: '#e0d4c4' });
     return true;
   },
 };

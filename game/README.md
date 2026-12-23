@@ -108,7 +108,7 @@ game/
                 generator (transforma a planta em mapa), tiles (autotile das paredes), dungeon (colisão, LOS, pathing),
                 populate (salas, objetos, inimigos), objects (baús, portas, armadilhas...)
   js/entities/  actor, classes, player, enemies, bosses, projectiles
-  js/ui/        widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), touch (joystick e botões de toque)
+  js/ui/        pixelfont (as letras do jogo, desenhadas em pixels; edite ali para mudar uma), widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), touch (joystick e botões de toque)
   js/game.js    estado do jogo, loop de atualização e renderização
   tools/        server.js, test_generator.js (valida os 3 andares; --map desenha no terminal), viewer/catalog (inspeção de assets)
 ```
@@ -124,7 +124,7 @@ game/
 | `2 Dungeon Tileset/1 Tiles/Tileset.png` | Chão, paredes, cantos, pilares, parede rachada, círculo do alçapão |
 | `2 Dungeon Tileset/2 Objects` | Barricadas, caixas, potes, estantes, decorações, mesas, cadeiras, tochas, chave, ouro, velas, barris, armas no chão |
 | `2 Dungeon Tileset/3 Animated objects` | Portas (BigDoor/Door), baús, espinhos, fogo, alavanca, alçapão |
-| `4 GUI` | Painéis (TileMap1–8), barras, botões, ícones (Iconset1–7), logotipo, névoa, fonte |
+| `4 GUI` | Painéis (TileMap1–8), barras, botões, ícones (Iconset1–7), logotipo, névoa |
 
 Pastas `PSD`, `5 Tiled_files` (versões duplicadas/empacotadas) e `__MACOSX` não são usadas.
 Licença dos recursos: ver `license.txt` (craftpix.net/file-licenses).

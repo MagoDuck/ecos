@@ -2,7 +2,7 @@
 /*
  * Componentes de interface desenhados com a GUI do pacote:
  * painéis 9-slice (1 Interface/TileMapN), barras (4 Bars/BarsMap), ícones (3 Icons/IconsetN),
- * botões 9-slice (2 Buttons/ButtonsMap) e a fonte TinyFontCraftpixPixel.
+ * botões 9-slice (2 Buttons/ButtonsMap). As letras são de DG.PixelFont (pixelfont.js).
  */
 DG.UI = {
   // regiões no TileMapN.png (272x224)
@@ -22,38 +22,31 @@ DG.UI = {
   BTN_COLOR: { grey: 0, red: 1, pink: 2, orange: 3, green: 4, blue: 5, brown: 6, slate: 7 },
   BAR_COLOR: { grey: [0, 0], red: [1, 0], pink: [2, 0], orange: [3, 0], green: [0, 6], blue: [1, 6], brown: [2, 6], slate: [3, 6] },
 
-  font(size = 8) {
-    return `${size}px ${DG.Assets.fontFamily}`;
-  },
-
   text(ctx, str, x, y, o = {}) {
     const size = o.size || 8;
-    const s = DG.txt(str);
-    ctx.font = this.font(size);
-    ctx.textAlign = o.align || 'left';
-    ctx.textBaseline = 'top';
+    const F = DG.PixelFont, k = size / 8;
+    if (o.align === 'center') x -= (F.width(str) * k) / 2;
+    else if (o.align === 'right') x -= F.width(str) * k;
     x = Math.round(x);
     y = Math.round(y);
-    if (o.shadow !== false) {
-      ctx.fillStyle = o.shadowColor || 'rgba(10,8,20,0.9)';
-      ctx.fillText(s, x + 1, y + 1);
+    if (o.outline) {
+      // contorno: para texto sobre o cenário, que pode ter qualquer cor atrás
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, 1]]) F.draw(ctx, str, x + dx * k, y + dy * k, '#0a0814', k);
     }
-    ctx.fillStyle = o.color || '#f2ead8';
-    ctx.fillText(s, x, y);
+    if (o.shadow !== false) F.draw(ctx, str, x + k, y + k, o.shadowColor || '#0a0814', k);
+    F.draw(ctx, str, x, y, o.color || '#f2ead8', k);
   },
   width(ctx, str, size = 8) {
-    ctx.font = this.font(size);
-    return ctx.measureText(DG.txt(str)).width;
+    return (DG.PixelFont.width(str) * size) / 8;
   },
   /** Quebra de linha simples por largura. */
   wrap(ctx, str, maxW, size = 8) {
-    const words = DG.txt(str).split(' ');
+    const words = String(str).split(' ');
     const lines = [];
     let cur = '';
-    ctx.font = this.font(size);
     for (const w of words) {
       const t = cur ? cur + ' ' + w : w;
-      if (ctx.measureText(t).width > maxW && cur) {
+      if (this.width(ctx, t, size) > maxW && cur) {
         lines.push(cur);
         cur = w;
       } else cur = t;
@@ -85,6 +78,13 @@ DG.UI = {
     const r = this.PANEL[style];
     const c = style.startsWith('slot') ? 5 : style.startsWith('strip') ? 6 : 16;
     this.nine(ctx, DG.Assets.get(DG.PATH.gui.panel(variant)), r[0], r[1], r[2], r[3], c, x, y, w, h);
+    if (c === 5) return;
+    // escurece o miolo (as bordas ficam como são) para as letras claras se destacarem
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = '#5a566e';
+    ctx.fillRect(Math.round(x) + 2, Math.round(y) + 2, Math.round(w) - 4, Math.round(h) - 4);
+    ctx.restore();
   },
 
   slot(ctx, x, y, size, variant = 1, style = 'slot') {

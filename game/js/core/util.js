@@ -78,11 +78,4 @@ DG.hash2 = (x, y, seed) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-/** A fonte em pixel do pacote só possui maiúsculas sem acento. */
-DG.txt = (s) =>
-  String(s)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase();
-
 DG.fmt = (n) => Math.round(n).toLocaleString('pt-BR');

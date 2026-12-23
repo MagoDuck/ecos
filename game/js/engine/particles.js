@@ -54,7 +54,7 @@ DG.Particles = class {
 
   text(x, y, str, color, opts = {}) {
     if (this.texts.length > 60) this.texts.shift();
-    this.texts.push({ x: x + DG.rand.range(-4, 4), y, str: DG.txt(str), color, life: opts.life ?? 0.9, life0: opts.life ?? 0.9, big: !!opts.big, vy: opts.vy ?? -26 });
+    this.texts.push({ x: x + DG.rand.range(-4, 4), y, str: String(str), color, life: opts.life ?? 0.9, life0: opts.life ?? 0.9, big: !!opts.big, vy: opts.vy ?? -26 });
   }
 
   blood(x, y, dir, enemy) {
