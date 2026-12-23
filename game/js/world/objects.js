@@ -498,7 +498,7 @@ DG.Obj.Pickup = class {
     if (!p.alive || this.delay > 0) return;
     const d = DG.dist(p.x, p.y - 4, this.x, this.y);
     const auto = this.type !== 'item' || game.autoPickupItems;
-    if (auto && d < 30 && game.canCollect(this)) {
+    if (auto && d < 30 && game.canCollect(this) && (d < 10 || game.dun.los(this.x, this.y - 2, p.x, p.y - 4))) {
       const n = DG.norm(p.x - this.x, p.y - 4 - this.y);
       const s = 160 * dt * (1 - d / 40);
       this.x += n.x * Math.max(s, 1.2);

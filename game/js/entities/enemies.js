@@ -63,6 +63,9 @@ DG.Enemy = class extends DG.Actor {
     this.lostT = 0;
     this.invuln = 0;
     this.hurtT = 0;
+    this.stuckT = 0; // há quanto tempo tenta andar e não sai do lugar
+    this.detourT = 0; // contornando um obstáculo
+    this.detour = null;
     this.deathT = 0;
     this.remove = false;
     this.wobble = DG.rand.range(0, 10);
@@ -216,7 +219,7 @@ DG.Enemy = class extends DG.Actor {
         if (mv && (dist > d.range * 0.8 || d.behavior === 'caster')) {
           this.setFacing(this.hasLos ? p.x - this.x : mv.x, this.hasLos ? p.y - this.y : mv.y);
           if (d.behavior === 'caster' && this.hasLos) this.setFacing(p.x - this.x, p.y - this.y);
-          this.moveBy(game, mv.x * this.speed * dt, mv.y * this.speed * dt);
+          this.walk(game, mv, this.speed, dt);
           this.play('Walk', 9);
         } else {
           this.setFacing(p.x - this.x, p.y - this.y);
@@ -272,6 +275,26 @@ DG.Enemy = class extends DG.Actor {
     }
   }
 
+  /** Anda na direção mv; se um móvel, pilar ou quina segurar, contorna em vez de ficar empurrando. */
+  walk(game, mv, speed, dt) {
+    if (this.detourT > 0) {
+      this.detourT -= dt;
+      mv = this.detour;
+    }
+    const x = this.x, y = this.y, want = Math.hypot(mv.x, mv.y) * speed * dt;
+    this.moveBy(game, mv.x * speed * dt, mv.y * speed * dt);
+    if (DG.dist(x, y, this.x, this.y) < want * 0.4) this.stuckT += dt;
+    else this.stuckT = Math.max(0, this.stuckT - dt * 2);
+    if (this.stuckT < 0.2) return;
+    this.stuckT = 0;
+    this.detourT = DG.clamp(22 / speed, 0.35, 0.9);
+    const n = DG.norm(mv.x, mv.y), s = DG.rand.chance(0.5) ? 1 : -1;
+    const sides = [{ x: -n.y * s, y: n.x * s }, { x: n.y * s, y: -n.x * s }];
+    const flow = game.dun.flowDir(this.x, this.y - 3);
+    if (flow && flow.x * n.x + flow.y * n.y < 0.9) sides.unshift(flow);
+    this.detour = sides.find((d) => !this.blocked(game, this.x + d.x * 8, this.y + d.y * 8)) || sides[0];
+  }
+
   /** Curandeiro: recupera parte da vida dos aliados feridos por perto (não de si mesmo nem do chefe). */
   healAllies(game) {
     let healed = false;
@@ -308,7 +331,7 @@ DG.Enemy = class extends DG.Actor {
     }
     DG.Sfx.play('swing');
     const dist = DG.dist(this.cx, this.cy, p.cx, p.cy);
-    if (dist <= d.range + 9 && p.alive) {
+    if (dist <= d.range + 9 && p.alive && game.dun.los(this.cx, this.cy, p.cx, p.cy)) {
       const n = DG.norm(p.x - this.x, p.y - this.y);
       DG.Combat.hitPlayer(game, this.dmg, { kx: n.x * 120, ky: n.y * 120, source: this.name, effect: d.effect });
     }

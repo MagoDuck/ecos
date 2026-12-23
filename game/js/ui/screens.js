@@ -16,7 +16,7 @@ DG.Screens = class {
     g.state = name;
     this.sel = 0;
     this.t = 0;
-    if (name === 'classSelect') this.sel = 0;
+    this.lastClick = -9; // o clique duplo não vale entre uma abertura e outra
     if (name === 'title' && !g.dun) g.setupTitleBackdrop();
     DG.Sfx.play('click');
     DG.Input.endFrame();
@@ -59,7 +59,7 @@ DG.Screens = class {
     switch (g.state) {
       case 'title': {
         const items = [
-          { label: 'Novo jogo', action: () => this.open('classSelect') },
+          { label: 'Novo jogo', action: () => this.open(g.hasSave() ? 'confirmNew' : 'classSelect') },
           { label: 'Continuar', disabled: !g.hasSave(), action: () => g.continueRun() },
           { label: 'Controles', action: () => this.open('controls') },
           { label: 'Som: ' + (DG.Sfx.enabled ? 'ligado' : 'desligado'), action: () => DG.Sfx.toggle() },
@@ -67,6 +67,13 @@ DG.Screens = class {
         this.menu(items, g.uiW / 2, g.uiH * 0.52, 160);
         break;
       }
+      case 'confirmNew':
+        if (I.isPressed('back')) return this.open('title');
+        this.menu([
+          { label: 'Voltar', action: () => this.open('title') },
+          { label: 'Começar de novo', action: () => this.open('classSelect') },
+        ], g.uiW / 2, g.uiH / 2 + 4, 160);
+        break;
       case 'classSelect': {
         if (I.isPressed('left')) { this.sel = (this.sel + 2) % 3; DG.Sfx.play('click'); }
         if (I.isPressed('right')) { this.sel = (this.sel + 1) % 3; DG.Sfx.play('click'); }
@@ -75,10 +82,12 @@ DG.Screens = class {
         const cards = this.classCards();
         cards.forEach((c, i) => {
           if (DG.UI.inRect(m.x, m.y, c.x, c.y, c.w, c.h)) {
-            if (I.mouse.active) this.sel = i;
+            if (I.mouse.active && this.lastMouse !== `${m.x},${m.y}`) this.sel = i; // parado, não briga com o teclado
             if (I.mouse.clicked) { I.endFrame(); g.newRun(DG.CLASS_ORDER[i]); }
           }
         });
+        this.lastMouse = `${m.x},${m.y}`;
+        if (g.state !== 'classSelect') break;
         if (I.isPressed('confirm') || I.isPressed('interact')) { I.endFrame(); g.newRun(DG.CLASS_ORDER[this.sel]); }
         break;
       }
@@ -115,6 +124,7 @@ DG.Screens = class {
       }
       case 'gameover':
       case 'victory':
+        g.fx.update(dt); // confete
         if (this.t < 1) return;
         this.menu([{ label: 'Voltar ao menu', action: () => { g.dun = null; g.player = null; this.open('title'); } }], g.uiW / 2, this.endLayout().menuY, 170);
         break;
@@ -126,6 +136,7 @@ DG.Screens = class {
     const g = this.g;
     switch (g.state) {
       case 'title': return this.drawTitle(ctx);
+      case 'confirmNew': return this.drawConfirmNew(ctx);
       case 'classSelect': return this.drawClassSelect(ctx);
       case 'controls': return this.drawControls(ctx);
       case 'pause': return this.drawPause(ctx);
@@ -172,6 +183,17 @@ DG.Screens = class {
     this.drawMenu(ctx);
     U.text(ctx, DG.Input.touchMode ? 'Toque para escolher' : 'Setas/WASD + Enter ou mouse', g.uiW / 2, g.uiH - 14, { align: 'center', color: '#8d8a9a' });
     U.text(ctx, 'v' + DG.VERSION, g.uiW - 4, g.uiH - 14, { align: 'right', color: '#5c586a' });
+  }
+
+  drawConfirmNew(ctx) {
+    const g = this.g, U = DG.UI;
+    this.dim(ctx, 0.7);
+    const w = 230, h = 116, x = g.uiW / 2 - w / 2, y = g.uiH / 2 - 52;
+    U.panel(ctx, x, y, w, h, 'header', 1);
+    U.text(ctx, 'Novo jogo', x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
+    U.text(ctx, 'Você tem um jogo salvo.', x + w / 2, y + 24, { align: 'center' });
+    U.text(ctx, 'Começar de novo apaga o progresso.', x + w / 2, y + 36, { align: 'center', color: '#ff9a9a' });
+    this.drawMenu(ctx);
   }
 
   classCards() {
@@ -366,10 +388,21 @@ DG.Screens = class {
     if ((I.isPressed('inventory') || I.isPressed('back')) && this.t > 0.1) { g.state = 'playing'; I.endFrame(); return; }
     const s = this.invSel;
     if (s.area === 'bag') {
-      if (I.isPressed('left')) s.i = (s.i + DG.BAG_SIZE - 1) % DG.BAG_SIZE;
+      if (I.isPressed('left')) {
+        // da primeira coluna, a seta para a esquerda passa para o equipamento
+        if (s.i % 5 === 0) { this.invSel = { area: 'equip', i: s.i < 5 ? 'shield' : 'ring' }; I.consume('left'); return; }
+        s.i--;
+      }
       if (I.isPressed('right')) s.i = (s.i + 1) % DG.BAG_SIZE;
       if (I.isPressed('up')) s.i = (s.i + DG.BAG_SIZE - 5) % DG.BAG_SIZE;
       if (I.isPressed('down')) s.i = (s.i + 5) % DG.BAG_SIZE;
+    } else {
+      const go = { left: { shield: 'weapon', ring: 'armor' }, right: { weapon: 'shield', armor: 'ring' }, up: { armor: 'weapon', ring: 'shield' }, down: { weapon: 'armor', shield: 'ring' } };
+      for (const k in go) if (I.isPressed(k)) {
+        if (go[k][s.i]) s.i = go[k][s.i];
+        else if (k === 'right') { this.invSel = { area: 'bag', i: s.i === 'shield' ? 0 : 5 }; return; }
+        break;
+      }
     }
     const doEquip = () => {
       if (s.area === 'bag') {

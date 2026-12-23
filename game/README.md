@@ -1,7 +1,7 @@
 # Ecos da Masmorra
 
 Dungeon crawler top-down 2D em HTML5/JavaScript (Canvas 2D, sem dependências), feito
-inteiramente com os sprites do pacote Craftpix que está na pasta `dungeons/`.
+inteiramente com os sprites do pacote Craftpix que está nas pastas ao lado desta.
 
 ## Como jogar
 
@@ -15,7 +15,7 @@ node game/tools/server.js
 
 e acesse http://localhost:8080/game/ . O jogo lê as imagens diretamente das pastas
 originais do pacote (`1 Characters`, `2 Dungeon Tileset`, `3 Dungeon Enemies`, `4 GUI`),
-então a pasta `game/` precisa ficar dentro de `dungeons/`.
+então a pasta `game/` precisa ficar ao lado delas.
 
 ## Controles
 
@@ -23,7 +23,7 @@ então a pasta `game/` precisa ficar dentro de `dungeons/`.
 |---|---|---|---|
 | Mover | WASD / setas | — | joystick: encoste o polegar no lado esquerdo da tela e arraste |
 | Ataque básico | J | botão esquerdo (mira no cursor) | botão grande à direita (segure para atacar sem parar) |
-| Habilidade 1 / 2 | K ou Q / L ou R | — | os dois botões ao lado do ataque |
+| Habilidade 1 / 2 | K ou Q / L ou R | botão direito (habilidade 1) | os dois botões ao lado do ataque |
 | Esquiva | Espaço / Shift | — | botão da bota |
 | Interagir (baú, porta, alavanca, alçapão) | E / F | — | botão ✓, aparece perto de algo usável |
 | Poções e itens do cinto | 1 2 3 4 | clique no cinto | toque no cinto |

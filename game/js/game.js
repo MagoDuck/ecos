@@ -95,7 +95,7 @@ DG.Game = class {
   }
   save() {
     try {
-      localStorage.setItem(DG.SAVE_KEY, JSON.stringify({ player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() }));
+      localStorage.setItem(DG.SAVE_KEY, JSON.stringify({ dead: !this.player.alive, player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() }));
     } catch (e) { /* armazenamento indisponível */ }
   }
   clearSave() {
@@ -113,6 +113,11 @@ DG.Game = class {
       const s = JSON.parse(localStorage.getItem(DG.SAVE_KEY));
       this.player = new DG.Player(s.player.clsId, s.player);
       this.goToFloor(s.floor, s.floorState);
+      if (s.dead) {
+        // a página foi fechada na tela de morte: a vida é gasta do mesmo jeito
+        this.respawn();
+        this.state = 'transition';
+      }
     } catch (e) {
       console.error(e);
       this.clearSave();
@@ -147,6 +152,7 @@ DG.Game = class {
     this.timedLights = [];
     this.target = null;
     this.boss = null;
+    this.trapdoor = null;
     this.bossDefeated = false;
     this.bossDoorPending = false;
     this.victoryT = null;
@@ -206,7 +212,8 @@ DG.Game = class {
       if (o instanceof DG.Obj.Chest && o.opened && o.pending === undefined) opened.push(o.sid);
       else if (o instanceof DG.Obj.Chest && o.pending !== undefined) {
         // baú aberto há menos de 0,35 s: o loot ainda não caiu, então ele conta como fechado
-      } else if (o instanceof DG.Obj.Lever && o.pulled) pulled.push(o.sid);
+        // (o mesmo vale para a alavanca, que só conta depois de abrir a passagem)
+      } else if (o instanceof DG.Obj.Lever && o.done) pulled.push(o.sid);
       else if (o instanceof DG.Obj.Door && !o.locked && o.target === 5) doors.push(o.sid);
       else if (o instanceof DG.Obj.Pickup && o.sid === undefined) {
         drops.push({ type: o.type, amount: o.amount, id: o.id, item: o.item, x: Math.round(o.x), y: Math.round(o.y) });
@@ -250,6 +257,8 @@ DG.Game = class {
       if (d instanceof DG.Obj.Door) { d.locked = false; d.target = d.frame = 5; d.setBlocking(false); }
     }
     for (const id of fs.secrets || []) if (this.dun.secrets[id]) this.dun.openSecret(this.dun.secrets[id]);
+    // saves antigos podiam guardar a alavanca puxada sem a passagem aberta
+    for (const o of this.objects) if (o instanceof DG.Obj.Lever && o.done) this.dun.openSecret(this.dun.secrets[o.secret]);
     // inimigos derrotados não voltam
     const dead = new Set(fs.dead || []);
     const bossDead = this.bossEntity && dead.has(this.bossEntity.sid);
@@ -507,8 +516,12 @@ DG.Game = class {
       this.banner = { title: e.name + ' derrotado!', sub: this.floor >= DG.FINAL_FLOOR ? 'O abismo foi purificado' : 'O caminho para baixo se abriu', t: 0, dur: 3.5 };
       for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; o.open(); }
       for (const m of this.enemies) if (m.minion && !m.dead) m.die(this);
+      // o que ele deixou no ar não fere mais ninguém
+      for (const pr of this.projectiles) if (pr.owner === 'enemy') pr.dead = true;
+      for (const h of this.hazards) h.hit = h.done = true;
       if (this.floor >= DG.FINAL_FLOOR) {
         this.victoryT = 4;
+        p.invuln = 5; // ninguém morre depois de vencer
       } else if (this.trapdoor) this.trapdoor.reveal(this);
       p.hp = p.maxHp;
       p.mp = p.maxMp;
@@ -534,6 +547,8 @@ DG.Game = class {
   }
 
   onPlayerDeath() {
+    if (this.player.lives > 0) this.save();
+    else this.clearSave(); // sem vidas, a jornada acabou
     this.state = 'dead';
     this.screens.open('dead');
   }
@@ -550,6 +565,7 @@ DG.Game = class {
     p.y = this.startPos.y;
     p.invuln = 2.5;
     p.cure();
+    p.queued = null;
     p.kx = p.ky = 0;
     p.deathHandled = false;
     this.projectiles = [];
@@ -574,6 +590,7 @@ DG.Game = class {
     for (const o of this.objects) if (o instanceof DG.Obj.Door && o.bossDoor) { o.bossLock = false; if (!o.locked) o.open(); }
     this.snapCamera();
     this.state = 'playing';
+    this.save();
     this.message(lost > 0 ? `Você renasceu e perdeu ${lost} de ouro.` : 'Você renasceu.', '#ff9a9a');
   }
 
@@ -590,6 +607,11 @@ DG.Game = class {
     const I = DG.Input;
     this.uiBlocksMouse = false;
     if (this.state === 'loading') return;
+    if (this.state !== 'playing' && this.state !== 'dead') {
+      // clarão e tremor também terminam com o jogo parado (antes ficavam presos na tela de pausa)
+      if (this.flashT > 0) this.flashT -= dt;
+      if (this.shakeT > 0) this.shakeT -= dt;
+    }
     if (this.state === 'transition') {
       this.transT += dt;
       if (this.transT > 2.2 || (this.transT > 0.6 && (I.anyKeyPressed() || I.mouse.clicked))) {
@@ -708,8 +730,9 @@ DG.Game = class {
     if (h.type === 'ring') {
       h.r += h.speed * dt;
       const p = this.player;
-      const d = DG.dist(h.x, h.y, p.x, p.y - 3) ;
-      if (!h.hit && p.alive && Math.abs(d - h.r) < 7) {
+      // a onda é desenhada achatada (75% na vertical) e não atravessa paredes
+      const d = Math.hypot(p.x - h.x, (p.y - 3 - h.y) / 0.75);
+      if (!h.hit && p.alive && Math.abs(d - h.r) < 7 && this.dun.los(h.x, h.y, p.x, p.y - 3)) {
         h.hit = true;
         const n = DG.norm(p.x - h.x, p.y - h.y);
         DG.Combat.hitPlayer(this, h.dmg, { kx: n.x * 180, ky: n.y * 180, source: h.owner });
@@ -724,6 +747,9 @@ DG.Game = class {
 
   updateBossDoor() {
     if (!this.bossDoorPending || !this.boss) return;
+    // só fecha com os dois lá dentro: quem recuasse a tempo ficava trancado do lado de fora para sempre
+    const room = this.dun.rooms[this.boss.room], p = this.player;
+    if (this.dun.roomAt(p.x, p.y - 3) !== room || this.dun.roomAt(this.boss.x, this.boss.y - 3) !== room) return;
     for (const o of this.objects) {
       if (!(o instanceof DG.Obj.Door) || !o.bossDoor) continue;
       if (o.occupied(this)) return;

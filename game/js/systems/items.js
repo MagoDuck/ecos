@@ -32,8 +32,8 @@ DG.STAT_PCT = { crit: true, speed: true, lifesteal: true, block: true };
 DG.CONSUMABLES = {
   hp: { name: 'Poção de Vida', desc: 'Recupera 45% da vida.', icon: DG.ICON.heart, sprite: ['Bookshelf decor', 14], color: '#e8434b' },
   mp: { name: 'Poção de Mana', desc: 'Recupera 60% da mana.', icon: DG.ICON.bolt, sprite: ['Bookshelf decor', 15], color: '#2fa6ea' },
-  elixir: { name: 'Elixir Verde', desc: 'Recupera tudo e dá 6s de regeneração.', icon: DG.ICON.plus, sprite: ['Bookshelf decor', 16], color: '#5fd35f' },
-  scroll: { name: 'Pergaminho de Fogo', desc: 'Queima todos os inimigos próximos.', icon: DG.ICON.spark, sprite: ['Bookshelf decor', 23], color: '#ffb347' },
+  elixir: { name: 'Elixir Verde', desc: 'Recupera tudo, cura lentidão e veneno e regenera por 6s.', icon: DG.ICON.plus, sprite: ['Bookshelf decor', 16], color: '#5fd35f' },
+  scroll: { name: 'Pergaminho de Fogo', desc: 'Queima os inimigos próximos que estão à vista.', icon: DG.ICON.spark, sprite: ['Bookshelf decor', 23], color: '#ffb347' },
 };
 DG.CONSUMABLE_ORDER = ['hp', 'mp', 'elixir', 'scroll'];
 

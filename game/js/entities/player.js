@@ -18,12 +18,13 @@ DG.Player = class extends DG.Actor {
     this.poisonDmg = 0;
     this.lives = 3;
     this.stats = { kills: 0, gold: 0, chests: 0, secrets: 0, bosses: 0, time: 0, deaths: 0, damage: 0 };
+    this.queued = null; // habilidade ou esquiva apertada no meio de outra ação: sai assim que ela termina
     this.hw = 4;
     this.hh = 3;
     if (saved) this.load(saved);
     this.recalc();
     this.hp = saved && saved.hp ? Math.min(saved.hp, this.maxHp) : this.maxHp;
-    this.mp = saved && saved.mp ? Math.min(saved.mp, this.maxMp) : this.maxMp;
+    this.mp = saved && saved.mp >= 0 ? Math.min(saved.mp, this.maxMp) : this.maxMp;
   }
 
   recalc() {
@@ -157,10 +158,14 @@ DG.Player = class extends DG.Actor {
     const mv = DG.norm(mx, my);
     const moving = mv.x || mv.y;
 
-    const mouseAtk = (I.mouse.down || I.mouse.clicked) && !game.uiBlocksMouse; // clicked: clique mais curto que um quadro
+    // clicked: clique mais curto que um quadro (no toque, um toque solto não ataca)
+    const mouseAtk = (I.mouse.down || (I.mouse.clicked && !I.touchMode)) && !game.uiBlocksMouse;
     const wantAttack = I.isDown('attack') || mouseAtk;
-    const s0 = I.isPressed('skill1') || (I.mouse.rclicked && !game.uiBlocksMouse);
-    const s1 = I.isPressed('skill2');
+    const rclick = I.mouse.rclicked && !game.uiBlocksMouse;
+    if (I.isPressed('skill1') || rclick) this.queued = { act: 's0', t: 0.4, mouse: rclick };
+    else if (I.isPressed('skill2')) this.queued = { act: 's1', t: 0.4 };
+    else if (I.isPressed('dash')) this.queued = { act: 'dash', t: 0.4 };
+    else if (this.queued && (this.queued.t -= dt) <= 0) this.queued = null;
 
     this.stateT += dt;
     switch (this.state) {
@@ -171,10 +176,14 @@ DG.Player = class extends DG.Actor {
           this.play('Walk', 10);
           if (DG.rand.chance(dt * 4)) game.fx.smoke(this.x, this.y - 1, 1, { alpha: 0.18, minF: 2, maxF: 3, life: 0.5 });
         } else this.play('Idle', 6);
-        if (wantAttack && this.cd.attack <= 0) this.startAttack(game, mouseAtk);
-        else if (s0) this.useSkill(game, 0, I.mouse.rclicked);
-        else if (s1) this.useSkill(game, 1, false);
-        else if (I.isPressed('dash') && this.cd.dash <= 0) this.startDash(game, moving ? mv : this.face, 0.17, 230, 'dash');
+        if (this.queued) {
+          const q = this.queued;
+          this.queued = null;
+          if (q.act === 's0') this.useSkill(game, 0, q.mouse);
+          else if (q.act === 's1') this.useSkill(game, 1, false);
+          else if (this.cd.dash <= 0) this.startDash(game, moving ? mv : this.face, 0.17, 230, 'dash');
+        }
+        if (this.state === 'normal' && wantAttack && this.cd.attack <= 0) this.startAttack(game, mouseAtk);
         break;
 
       case 'attack': {
@@ -366,6 +375,13 @@ DG.Player = class extends DG.Actor {
     }
     if (id === 'hp' && this.hp >= this.maxHp) return false;
     if (id === 'mp' && this.mp >= this.maxMp) return false;
+    // o pergaminho só queima quem está à vista e não é gasto à toa
+    const burn = id !== 'scroll' ? [] : game.enemies.filter((e) => !e.dead && !(e.boss && e.state === 'dormant') && DG.dist(this.x, this.y, e.x, e.y) <= 150 && game.dun.los(this.cx, this.cy, e.cx, e.cy));
+    if (id === 'scroll' && !burn.length) {
+      game.fx.text(this.x, this.y - 26, 'Nenhum alvo', '#ffb347');
+      DG.Sfx.play('error');
+      return false;
+    }
     inv.belt[id]--;
     const c = DG.CONSUMABLES[id];
     switch (id) {
@@ -389,17 +405,14 @@ DG.Player = class extends DG.Actor {
         game.fx.text(this.x, this.y - 26, 'Revigorado!', '#7dff7d');
         break;
       case 'scroll': {
-        let n = 0;
-        for (const e of game.enemies) {
-          if (e.dead || DG.dist(this.x, this.y, e.x, e.y) > 150 || (e.boss && e.state === 'dormant')) continue;
+        for (const e of burn) {
           DG.Combat.hitEnemy(game, e, this.atk * 3 + 10 * game.depthAt(this.x, this.y), { kx: 0, ky: 0, fire: true });
           game.fx.burst(e.cx, e.cy, 10, ['#ff9f1c', '#ffd23f', '#ff5a1f']);
-          n++;
         }
         for (let k = 0; k < 40; k++) game.fx.burst(this.x + DG.rand.range(-120, 120), this.y + DG.rand.range(-80, 80), 1, ['#ff9f1c', '#ffd23f'], { speed: 30 });
         game.shake(4, 0.3);
         game.flashScreen('#ff9f1c', 0.25);
-        game.fx.text(this.x, this.y - 26, n ? 'Chamas!' : 'Nenhum alvo', '#ffb347');
+        game.fx.text(this.x, this.y - 26, 'Chamas!', '#ffb347');
         break;
       }
     }
