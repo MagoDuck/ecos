@@ -5,7 +5,7 @@
 global.window = globalThis;
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..', 'js');
-for (const f of ['core/util.js', 'core/assets.js', 'systems/items.js', 'world/layouts.js', 'world/generator.js', 'world/tiles.js', 'world/dungeon.js', 'world/populate.js', 'entities/actor.js', 'entities/enemies.js'])
+for (const f of ['core/util.js', 'core/assets.js', 'systems/items.js', 'world/layouts.js', 'world/generator.js', 'world/tiles.js', 'world/dungeon.js', 'world/populate.js', 'systems/combat.js', 'entities/actor.js', 'entities/enemies.js'])
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 
 let fails = 0;
@@ -82,6 +82,13 @@ for (let floor = 1; floor <= DG.FINAL_FLOOR; floor++) {
   if (keys.length !== 1 || !closed[cellOf(keys[0])]) err.push('chave ausente ou inalcançável');
   if (!reach(flood(true), dun.bossRoom)) err.push('chefe inalcançável com a chave');
   for (const o of sp.objects) if (o.kind === 'lever') { const c = cellOf(o); if (!closed[c + W]) err.push('alavanca inalcançável'); if (bocas.has(c)) err.push('alavanca sobre parede falsa'); }
+  const shop = DG.Populate.merchantSpot(dun, sp.objects);
+  if (!shop || !closed[cellOf(shop)]) err.push('mercador ausente ou inalcançável sem a chave');
+  else {
+    solid.add(cellOf(shop)); // com ele no lugar, o caminho até o chefe continua livre
+    if (!reach(flood(true), dun.bossRoom)) err.push('mercador bloqueia o caminho do chefe');
+    solid.delete(cellOf(shop));
+  }
   if (!sp.boss || sp.objects.filter((o) => o.kind === 'trapdoor').length !== 1) err.push('sem chefe ou alçapão');
   // com tudo aberto, nada fica de fora
   for (const s of dun.secrets) dun.openSecret(s);

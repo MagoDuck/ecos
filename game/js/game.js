@@ -46,12 +46,21 @@ DG.Game = class {
     this.target = null;
     this.targetT = 0;
     this.boss = null;
+    this.difficulty = 'normal';
+    this.shop = []; // estoque do mercador: uma lista de itens por herói
     this.screens = new DG.Screens(this);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
   // ------------------------------------------------------------------ heróis
+  get diff() {
+    return DG.DIFFICULTY[this.difficulty] || DG.DIFFICULTY.normal;
+  }
+  /** Quanto a vida de um monstro é multiplicada: dificuldade e número de heróis. */
+  hpScale(boss) {
+    return (boss ? this.diff.boss : this.diff.hp) * (this.coop ? (boss ? DG.COOP.bossHp : DG.COOP.enemyHp) : 1);
+  }
   /** Jogador 1. No cooperativo, é ele quem guarda o que é dos dois: ouro, chaves e vidas. */
   get player() {
     return this.players[0] || null;
@@ -153,7 +162,7 @@ DG.Game = class {
   }
   save() {
     try {
-      const s = { dead: !this.anyAlive, player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() };
+      const s = { difficulty: this.difficulty, dead: !this.anyAlive, player: this.player.serialize(), floor: this.floor, floorState: this.serializeFloor() };
       if (this.coop) {
         s.player2 = this.players[1].serialize();
         s.down = this.players.map((p) => !p.alive);
@@ -175,6 +184,7 @@ DG.Game = class {
   continueRun(coop = false) {
     try {
       const s = JSON.parse(localStorage.getItem(this.saveKey(coop)));
+      this.difficulty = DG.DIFFICULTY[s.difficulty] ? s.difficulty : 'normal'; // saves antigos não têm dificuldade
       this.setPlayers([s.player, s.player2].filter(Boolean).map((d) => new DG.Player(d.clsId, d)));
       this.goToFloor(s.floor, s.floorState, s.down);
       if (s.dead) {
@@ -196,6 +206,7 @@ DG.Game = class {
   goToFloor(n, floorState = null, down = null) {
     this.floor = n;
     this.loadFloor(n);
+    this.newFloor = !floorState;
     if (floorState) {
       try {
         this.applyFloor(floorState);
@@ -238,13 +249,17 @@ DG.Game = class {
     b.spawn = { x: b.x, y: b.y };
     this.enemies.push(b);
     this.bossEntity = b;
-    if (this.coop) for (const e of this.enemies) e.toughen(e.boss ? DG.COOP.bossHp : DG.COOP.enemyHp);
+    for (const e of this.enemies) e.toughen(this.hpScale(e.boss));
     // identificadores estáveis (mesmo andar = mesma ordem) para salvar o estado do andar
     this.objects.forEach((o, i) => (o.sid = i));
     this.initialObjCount = this.objects.length;
     this.enemies.forEach((e, i) => (e.sid = i));
     this.enemyCount = this.enemies.length;
     this.startPos = spawns.start;
+    const spot = DG.Populate.merchantSpot(this.dun, spawns.objects);
+    this.merchant = spot && new DG.Obj.Merchant(spot.x, spot.y); // sem sid: não faz parte do estado salvo dos objetos
+    if (this.merchant) this.objects.push(this.merchant);
+    this.shop = DG.Shop.stock(n, this.players);
     this.placePlayers(spawns.start.x, spawns.start.y);
     for (const p of this.players) {
       if (!p.alive || p.hp <= 0) p.hp = Math.ceil(p.maxHp * DG.COOP.reviveHp); // quem desceu caído acorda no andar novo
@@ -302,6 +317,7 @@ DG.Game = class {
       removed, opened, pulled, doors, unlocked, dead, drops, explored,
       secrets: this.dun.secrets.filter((s) => s.open).map((s) => s.id),
       keys: p.inv.keys,
+      shop: this.shop,
       x: Math.round(p.x), y: Math.round(p.y),
       ...(this.coop ? { x2: Math.round(this.players[1].x), y2: Math.round(this.players[1].y) } : {}),
     };
@@ -349,6 +365,11 @@ DG.Game = class {
       if (d.type === 'item' && !d.item) continue;
       this.objects.push(new DG.Obj.Pickup({ ...d, delay: 0.5 }));
       if (d.item && d.item.id > maxId) maxId = d.item.id;
+    }
+    // o estoque do mercador não muda ao sair e voltar
+    if (Array.isArray(fs.shop) && fs.shop.length === this.players.length && fs.shop.every((l) => Array.isArray(l) && l.length === DG.Shop.SLOTS.length)) {
+      this.shop = fs.shop;
+      for (const it of fs.shop.flat()) if (it && it.id > maxId) maxId = it.id;
     }
     DG.Items.nextId = maxId + 1;
     if (typeof fs.explored === 'string' && fs.explored.length === this.dun.explored.length) {
@@ -425,7 +446,7 @@ DG.Game = class {
       e.x = this.bossEntity ? this.bossEntity.x : x;
       e.y = this.bossEntity ? this.bossEntity.y : y;
     }
-    if (this.coop) e.toughen(DG.COOP.enemyHp);
+    e.toughen(this.hpScale(false));
     e.minion = true;
     e.alerted = true;
     e.state = 'chase';
@@ -761,6 +782,8 @@ DG.Game = class {
       if (this.transT > 2.2 || (this.transT > 0.6 && (I.anyKeyPressed() || I.mouse.clicked))) {
         this.state = 'playing';
         this.banner = { title: 'Andar ' + this.floor, sub: DG.LAYOUTS[this.floor].name, t: 0, dur: 2.5 };
+        if (this.newFloor && this.merchant) this.message('Há um mercador perto da sala do chefe. Veja no mapa' + (I.touchMode ? '.' : ' (M).'), '#5fe0d0');
+        this.newFloor = false;
         I.endFrame();
       }
       return;
@@ -1047,7 +1070,7 @@ DG.Game = class {
     if (this.dun && this.state !== 'transition' && this.state !== 'classSelect') this.renderWorld(ctx);
     ctx.setTransform(this.U, 0, 0, this.U, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    if (this.player && ['playing', 'pause', 'inventory', 'map', 'dead'].includes(this.state)) DG.HUD.draw(ctx, this);
+    if (this.player && ['playing', 'pause', 'inventory', 'shop', 'map', 'dead'].includes(this.state)) DG.HUD.draw(ctx, this);
     if (this.flashT > 0) {
       ctx.globalAlpha = Math.max(0, this.flashT / this.flashT0) * 0.35;
       ctx.fillStyle = this.flashColor;

@@ -58,7 +58,8 @@ Dois jogadores na mesma tela: menu inicial, *Cooperativo (2 jogadores)*. Cada um
   caírem, a dupla gasta uma das 3 vidas. Derrotar o chefe ou descer de andar também levanta quem caiu.
 - **Da dupla:** ouro, chaves, vidas e experiência. Baús, elites e chefes rendem itens para a classe de cada um, e o
   inventário tem *Dar ao parceiro* (G).
-- **Dificuldade:** inimigos com 1,4x e chefes com 1,7x de vida (ajuste em `DG.COOP`, em `js/game.js`).
+- **Mais resistência:** inimigos com 1,4x e chefes com 1,7x de vida, além da dificuldade escolhida (ajuste em `DG.COOP`, em `js/game.js`).
+- **Mercador:** cada jogador tem o seu estoque; a loja abre para quem interagiu.
 - O jogo salvo do cooperativo é separado do jogo de um jogador.
 
 No toque, ataques e habilidades miram sozinhos no inimigo visível mais próximo. Os controles de toque aparecem
@@ -90,6 +91,11 @@ aparelho em pé, ele pausa e pede para girar.
   mais próxima; o que já foi visto e saiu da vista fica escurecido.
 - **Chefes** (andares 1, 2 e 3): Rei Rato, Grukk e Xamã Ancião Vorh — várias fases, ataques
   telegrafados, invocações, ondas de choque, leques e espirais de fogo, recompensas lendárias.
+- **Dificuldade:** Fácil, Normal ou Difícil, escolhida ao começar (não muda durante a jornada). Ajuste o dano e a
+  vida em `DG.DIFFICULTY`, em `js/systems/combat.js`; ali também ficam o crescimento dos monstros
+  (`threat` e `toughness`) e o limite da defesa, que corta no máximo 65% do dano (`guard`).
+- **Mercador** em cada andar, na antessala do chefe (sempre marcado no mapa): vende poções e equipamentos para a sua
+  classe e melhora o que está equipado até +5. Preços, estoque e melhorias em `DG.Shop`, em `js/entities/merchant.js`.
 - **Itens:** armas, armaduras, escudos e anéis com 5 raridades (Comum → Lendário) e
   atributos aleatórios; poções de vida/mana, elixir e pergaminho; ouro e chaves.
 - **Progressão:** XP e níveis, equipamentos, 3 vidas (renascer custa 30% do ouro),
@@ -107,8 +113,9 @@ game/
   js/world/     layouts (planta dos 3 andares: edite aqui para mudar salas, corredores e segredos),
                 generator (transforma a planta em mapa), tiles (autotile das paredes), dungeon (colisão, LOS, pathing),
                 populate (salas, objetos, inimigos), objects (baús, portas, armadilhas...)
-  js/entities/  actor, classes, player, enemies, bosses, projectiles
-  js/ui/        pixelfont (as letras do jogo, desenhadas em pixels; edite ali para mudar uma), widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), touch (joystick e botões de toque)
+  js/entities/  actor, classes, player, enemies, bosses, projectiles, merchant (mercador, preços e estoque)
+  js/ui/        pixelfont (as letras do jogo, desenhadas em pixels; edite ali para mudar uma), widgets (painéis/barras/botões do pacote GUI), hud, screens (menus), shop (tela da loja), touch (joystick e botões de toque)
+  assets/       merchant (a Maga do pacote recolorida, usada no mercador)
   js/game.js    estado do jogo, loop de atualização e renderização
   tools/        server.js, test_generator.js (valida os 3 andares; --map desenha no terminal), viewer/catalog (inspeção de assets)
 ```

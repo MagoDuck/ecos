@@ -305,9 +305,9 @@ DG.HUD = {
       oy = Math.round(y + h / 2 - (p.y / 16) * zoom);
     }
     ctx.drawImage(this.mini, ox, oy, d.W * zoom, d.H * zoom);
-    const mark = (wx, wy, color, size = 2) => {
+    const mark = (wx, wy, color, size = 2, always = false) => {
       const tx = Math.floor(wx / 16), ty = Math.floor(wy / 16);
-      if (!d.explored[d.idx(tx, ty)]) return;
+      if (!always && !d.explored[d.idx(tx, ty)]) return;
       ctx.fillStyle = color;
       ctx.fillRect(Math.round(ox + (wx / 16) * zoom - size / 2), Math.round(oy + (wy / 16) * zoom - size / 2), size, size);
     };
@@ -317,6 +317,7 @@ DG.HUD = {
       else if (o instanceof DG.Obj.Trapdoor && !o.hidden) mark(o.x, o.y - 8, '#7fb2ff', sz + 1);
       else if (o instanceof DG.Obj.Pickup && o.type === 'key') mark(o.x, o.y, '#ffe14a', sz + 1);
     }
+    if (g.merchant) mark(g.merchant.x, g.merchant.y, '#3fe0c0', sz + 2, full); // no mapa grande aparece desde o início
     for (const e of g.enemies) if (!e.dead && e.seen) mark(e.x, e.y, e.boss ? '#ff3030' : '#e8434b', e.boss ? sz + 2 : sz);
     for (const h of g.players) if (Math.floor(g.realTime * 3) % 2 === 0 || full) mark(h.x, h.y, g.coop ? DG.PLAYER_COLORS[h.index] : '#ffffff', sz + 1);
     ctx.restore();

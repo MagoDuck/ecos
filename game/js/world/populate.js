@@ -355,6 +355,25 @@ DG.Populate = {
   },
 
   /**
+   * Lugar do mercador: na antessala do chefe, longe das passagens e sem encostar em nenhum objeto.
+   * Ele não entra na lista de objetos do andar porque os jogos salvos guardam a posição de cada um nela.
+   */
+  merchantSpot(dun, objects) {
+    const r = dun.rooms.find((k) => k.type === 'ante');
+    if (!r) return null;
+    const things = objects.filter((o) => o.kind !== 'torch' && !(o.kind === 'decor' && !o.solid)).map((o) => [Math.floor(o.x / 16), Math.floor((o.y - 2) / 16)]);
+    let best = null, bd = 1e9;
+    for (let y = r.y + 1; y < r.y + r.h - 1; y++)
+      for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+        if (things.some((t) => Math.abs(t[0] - x) <= 1 && Math.abs(t[1] - y) <= 1)) continue;
+        if (r.openings.some((o) => Math.abs(o[0] - x) <= 2 && Math.abs(o[1] - y) <= 2)) continue;
+        const d = DG.dist(x, y, r.cx + 0.4, r.y + 1);
+        if (d < bd) { bd = d; best = { x: x * 16 + 8, y: y * 16 + 13 }; }
+      }
+    return best;
+  },
+
+  /**
    * Troca parte dos inimigos por variantes coloridas do mesmo tipo (DG.ENEMY_VARIANTS), conforme a profundidade.
    * Usa um sorteio à parte: posições e quantidades não mudam, então os jogos salvos continuam valendo.
    */

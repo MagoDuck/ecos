@@ -35,7 +35,7 @@ DG.Screens = class {
     if (name === 'controls') this.prev = g.state;
     if (name === 'coopSelect') this.picks = null;
     g.state = name;
-    this.sel = 0;
+    this.sel = name === 'difficulty' ? DG.DIFFICULTY_ORDER.indexOf('normal') : 0;
     this.t = 0;
     this.noteT = 0;
     this.lastClick = -9; // o clique duplo não vale entre uma abertura e outra
@@ -81,13 +81,13 @@ DG.Screens = class {
     switch (g.state) {
       case 'title': {
         const items = [
-          { label: 'Novo jogo', action: () => { this.newCoop = false; this.open(g.hasSave() ? 'confirmNew' : 'classSelect'); } },
+          { label: 'Novo jogo', action: () => { this.newCoop = false; this.open(g.hasSave() ? 'confirmNew' : 'difficulty'); } },
           { label: 'Continuar', disabled: !g.hasSave(), action: () => g.continueRun() },
           { label: 'Controles', action: () => this.open('controls') },
           { label: 'Som: ' + (DG.Sfx.enabled ? 'ligado' : 'desligado'), action: () => DG.Sfx.toggle() },
         ];
         // dois jogadores no mesmo teclado ou com controles: só no computador
-        if (!I.touchMode) items.splice(2, 0, { label: 'Cooperativo (2 jogadores)', action: () => { this.newCoop = true; this.open(g.hasSave(true) ? 'coopMenu' : 'coopSelect'); } });
+        if (!I.touchMode) items.splice(2, 0, { label: 'Cooperativo (2 jogadores)', action: () => { this.newCoop = true; this.open(g.hasSave(true) ? 'coopMenu' : 'difficulty'); } });
         this.menu(items, g.uiW / 2, Math.min(g.uiH * 0.52, g.uiH - 20 - items.length * 26), 170);
         break;
       }
@@ -106,13 +106,22 @@ DG.Screens = class {
         if (I.isPressed('back')) return this.open('title');
         this.menu([
           { label: 'Voltar', action: () => this.open('title') },
-          { label: 'Começar de novo', action: () => this.open(this.newCoop ? 'coopSelect' : 'classSelect') },
+          { label: 'Começar de novo', action: () => this.open('difficulty') },
         ], g.uiW / 2, g.uiH / 2 + 4, 160);
         break;
+      case 'difficulty': {
+        const leave = () => this.open(this.newCoop && g.hasSave(true) ? 'coopMenu' : 'title');
+        if (I.isPressed('back')) return leave();
+        this.menu([
+          ...DG.DIFFICULTY_ORDER.map((id) => ({ label: DG.DIFFICULTY[id].name, action: () => { g.difficulty = id; this.open(this.newCoop ? 'coopSelect' : 'classSelect'); } })),
+          { label: 'Voltar', action: leave },
+        ], g.uiW / 2, g.uiH / 2 - 40, 160);
+        break;
+      }
       case 'classSelect': {
         if (I.isPressed('left')) { this.sel = (this.sel + 2) % 3; DG.Sfx.play('click'); }
         if (I.isPressed('right')) { this.sel = (this.sel + 1) % 3; DG.Sfx.play('click'); }
-        if (I.isPressed('back')) return this.open('title');
+        if (I.isPressed('back')) return this.open('difficulty');
         const m = g.mouseUI();
         const cards = this.classCards();
         cards.forEach((c, i) => {
@@ -149,6 +158,9 @@ DG.Screens = class {
       case 'inventory':
         this.updateInventory();
         break;
+      case 'shop':
+        this.updateShop();
+        break;
       case 'dead': {
         if (this.t < 1) return;
         const p = g.player;
@@ -173,12 +185,14 @@ DG.Screens = class {
     switch (g.state) {
       case 'title': return this.drawTitle(ctx);
       case 'confirmNew': return this.drawConfirmNew(ctx);
+      case 'difficulty': return this.drawDifficulty(ctx);
       case 'classSelect': return this.drawClassSelect(ctx);
       case 'coopMenu': return this.drawCoopMenu(ctx);
       case 'coopSelect': return this.drawCoopSelect(ctx);
       case 'controls': return this.drawControls(ctx);
       case 'pause': return this.drawPause(ctx);
       case 'inventory': return this.drawInventory(ctx);
+      case 'shop': return this.drawShop(ctx);
       case 'map': return this.drawMap(ctx);
       case 'dead': return this.drawDead(ctx);
       case 'gameover': return this.drawEnd(ctx, false);
@@ -232,6 +246,18 @@ DG.Screens = class {
     this.drawMenu(ctx);
   }
 
+  drawDifficulty(ctx) {
+    const g = this.g, U = DG.UI;
+    this.dim(ctx, 0.7);
+    const w = 270, h = 176, x = g.uiW / 2 - w / 2, y = g.uiH / 2 - 72;
+    U.panel(ctx, x, y, w, h, 'header', 1);
+    U.text(ctx, 'Dificuldade', x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
+    const d = DG.DIFFICULTY[DG.DIFFICULTY_ORDER[this.sel]];
+    if (d) U.text(ctx, d.desc, x + w / 2, y + h - 32, { align: 'center', color: d.color });
+    U.text(ctx, 'Não pode ser mudada durante a jornada.', x + w / 2, y + h - 18, { align: 'center', color: '#b4b0c2' });
+    this.drawMenu(ctx);
+  }
+
   drawCoopMenu(ctx) {
     const g = this.g, U = DG.UI;
     this.dim(ctx, 0.7);
@@ -266,7 +292,7 @@ DG.Screens = class {
       const who = C.findIndex((c, i) => c.kind === 'pad' && c.pad && c.pad.pressed.back && P[i].ok);
       if (who >= 0) P[who].ok = false;
       else if (P.some((p) => p.ok)) P.forEach((p) => (p.ok = false));
-      else return this.open(g.hasSave(true) ? 'coopMenu' : 'title');
+      else return this.open('difficulty');
       DG.Sfx.play('click');
       return;
     }
@@ -438,7 +464,7 @@ DG.Screens = class {
     this.dim(ctx, 0.6);
     const w = 190, h = g.coop ? 216 : 190, x = g.uiW / 2 - w / 2, y = g.uiH / 2 - (g.coop ? 113 : 100);
     U.panel(ctx, x, y, w, h, 'header', 1);
-    U.text(ctx, 'Pausado', x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
+    U.text(ctx, 'Pausado - ' + g.diff.name, x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
     this.drawMenu(ctx);
   }
 
@@ -468,7 +494,7 @@ DG.Screens = class {
     U.text(ctx, 'Mapa - Andar ' + g.floor + ': ' + DG.LAYOUTS[g.floor].name, x + w / 2, y + 5, { align: 'center', color: '#ffe14a' });
     const zoom = Math.max(1, Math.floor(Math.min((w - 24) / g.dun.W, (h - 48) / g.dun.H) * 2) / 2);
     DG.HUD.drawMinimap(ctx, g, x + 10, y + 20, w - 20, h - 44, zoom, true);
-    const leg = [...(g.coop ? [[DG.PLAYER_COLORS[0], 'J1'], [DG.PLAYER_COLORS[1], 'J2']] : [['#ffffff', 'Você']]), ['#ffd23f', 'Baú'], ['#7fb2ff', 'Saída'], ['#e8434b', 'Inimigo'], ['#dca03c', 'Porta']];
+    const leg = [...(g.coop ? [[DG.PLAYER_COLORS[0], 'J1'], [DG.PLAYER_COLORS[1], 'J2']] : [['#ffffff', 'Você']]), ['#ffd23f', 'Baú'], ['#3fe0c0', 'Mercador'], ['#7fb2ff', 'Saída'], ['#e8434b', 'Inimigo'], ['#dca03c', 'Porta']];
     let lx = x + 12;
     for (const [c, t] of leg) {
       ctx.fillStyle = c;
@@ -520,7 +546,7 @@ DG.Screens = class {
     for (const q of g.players.slice(1)) for (const k in s) if (k !== 'time') s[k] += q.stats[k] || 0; // soma da dupla
     const t = Math.floor(s.time);
     const rows = [
-      g.coop ? ['Heróis', g.players.map((q) => q.cls.name + ' nv ' + q.level).join(' e ')] : ['Herói', p.cls.name + ' nível ' + p.level], ['Andar alcançado', g.floor + ' de ' + DG.FINAL_FLOOR], ['Inimigos derrotados', s.kills], ['Chefes derrotados', s.bosses],
+      g.coop ? ['Heróis', g.players.map((q) => q.cls.name + ' nv ' + q.level).join(' e ')] : ['Herói', p.cls.name + ' nível ' + p.level], ['Andar alcançado', g.floor + ' de ' + DG.FINAL_FLOOR + ' (' + g.diff.name + ')'], ['Inimigos derrotados', s.kills], ['Chefes derrotados', s.bosses],
       ['Ouro coletado', DG.fmt(s.gold)], ['Baús abertos', s.chests], ['Segredos achados', s.secrets], ['Dano causado', DG.fmt(s.damage)],
       ['Mortes', s.deaths], ['Tempo', Math.floor(t / 60) + 'min ' + (t % 60) + 's'],
     ];
@@ -698,7 +724,7 @@ DG.Screens = class {
     stat('Vida', Math.ceil(p.hp) + '/' + p.maxHp, DG.ICON.heart, 1);
     stat('Mana', Math.floor(p.mp) + '/' + p.maxMp, DG.ICON.bolt, 6);
     stat('Ataque', Math.round(p.atk), DG.ICON.sword, 3);
-    stat('Defesa', Math.round(p.def), DG.ICON.shield, 5);
+    stat('Defesa', Math.round(p.def) + '  (-' + Math.round(DG.Combat.guard(p.def) * 100) + '% dano)', DG.ICON.shield, 5);
     stat('Crítico', Math.round(p.crit) + '%', DG.ICON.star, 1);
     if (p.block) stat('Bloqueio', Math.round(p.block) + '%', DG.ICON.shield, 6);
     if (p.lifesteal) stat('Roubo vida', p.lifesteal.toFixed(1) + '%', DG.ICON.heart, 4);

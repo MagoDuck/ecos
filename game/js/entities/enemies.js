@@ -39,7 +39,7 @@ DG.Enemy = class extends DG.Actor {
     const d = (this.def0 = DG.ENEMY_TYPES[type]);
     this.type = type;
     this.depth = depth;
-    const hpM = 1 + 0.32 * (depth - 1), dmgM = 1 + 0.17 * (depth - 1);
+    const hpM = DG.Combat.toughness(depth), dmgM = DG.Combat.threat(depth);
     this.elite = elite;
     this.maxHp = Math.round(d.hp * hpM * (elite ? 2.3 : 1));
     this.hp = this.maxHp;
@@ -63,6 +63,7 @@ DG.Enemy = class extends DG.Actor {
     this.lostT = 0;
     this.invuln = 0;
     this.hurtT = 0;
+    this.poiseT = 0; // depois de ter um golpe interrompido, por um tempo não é interrompido de novo
     this.stuckT = 0; // há quanto tempo tenta andar e não sai do lugar
     this.detourT = 0; // contornando um obstáculo
     this.detour = null;
@@ -87,7 +88,10 @@ DG.Enemy = class extends DG.Actor {
     this.ky += ky * resist;
     if (!this.boss) {
       this.hurtT = 0.18;
-      if (this.state === 'attack' && this.stateT < this.def0.windup * 0.8) this.state = 'chase'; // golpe interrompe preparação
+      if (this.state === 'attack' && this.stateT < this.def0.windup * 0.8 && this.poiseT <= 0) {
+        this.state = 'chase'; // o golpe do herói interrompe a preparação
+        this.poiseT = 1.6;
+      }
     }
     if (!this.alerted) this.alert(game);
     if (this.hp <= 0) this.die(game);
@@ -130,6 +134,7 @@ DG.Enemy = class extends DG.Actor {
     }
     this.attackCd -= dt;
     this.specialCd -= dt;
+    if (this.poiseT > 0) this.poiseT -= dt;
     this.losT -= dt;
     let p = this.prey;
     if (!game.players.includes(p)) p = game.player;
@@ -168,7 +173,7 @@ DG.Enemy = class extends DG.Actor {
     return best || cur;
   }
 
-  /** Dois heróis em campo: monstros mais resistentes (o dano deles não muda). */
+  /** Multiplica a vida (dificuldade escolhida e dois heróis em campo). */
   toughen(k) {
     this.maxHp = Math.round(this.maxHp * k);
     this.hp = this.maxHp;

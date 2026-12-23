@@ -222,7 +222,7 @@ DG.Obj.Spikes = class {
     this.layer = 'floor';
     this.img = DG.Assets.get(DG.PATH.anim.spikes);
     this.ambient = true;
-    this.dmg = 5 + game.depthAt(o.x, o.y) * 2.5;
+    this.dmg = 7.5 * DG.Combat.threat(game.depthAt(o.x, o.y)) ** 0.85;
     this.frame = 0;
     this.wasUp = false;
   }
@@ -258,7 +258,7 @@ DG.Obj.FireTrap = class {
     this.grate = DG.Assets.obj('Other', 12);
     this.img = DG.Assets.get(DG.PATH.anim.fire);
     this.ambient = true;
-    this.dmg = 7 + game.depthAt(o.x, o.y) * 3;
+    this.dmg = 10 * DG.Combat.threat(game.depthAt(o.x, o.y)) ** 0.85;
     this.active = false;
   }
   get sortY() {
@@ -293,7 +293,7 @@ DG.Obj.ArrowTrap = class {
     this.layer = 'wall';
     this.period = 2.6;
     this.ambient = true;
-    this.dmg = 5 + game.depthAt(o.x, o.y) * 2.2;
+    this.dmg = 7.2 * DG.Combat.threat(game.depthAt(o.x, o.y)) ** 0.85;
     this.lastCycle = -1;
   }
   update(dt, game) {

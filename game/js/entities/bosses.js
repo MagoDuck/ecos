@@ -4,9 +4,9 @@
  * com fases de combate, ataques especiais telegrafados e invocações.
  */
 DG.BOSSES = {
-  1: { id: 'ratking', base: 'rat', name: 'Rei Rato', title: 'Senhor dos Esgotos', hp: 460, dmg: 12, def: 3, speed: 58, xp: 260, radius: 11, tint: 'rgba(255,210,80,0.22)', phases: [0.5] },
-  2: { id: 'warlord', base: 'orc', name: 'Grukk, o Senhor da Guerra', title: 'Flagelo das Profundezas', hp: 1150, dmg: 22, def: 8, speed: 44, xp: 650, radius: 12, tint: 'rgba(200,40,40,0.25)', phases: [0.6, 0.3] },
-  3: { id: 'archshaman', base: 'shaman', name: 'Xamã Ancião Vorh', title: 'Guardião do Abismo', hp: 1750, dmg: 20, def: 10, speed: 40, xp: 1300, radius: 12, tint: 'rgba(130,60,255,0.28)', phases: [0.6, 0.3] },
+  1: { id: 'ratking', base: 'rat', name: 'Rei Rato', title: 'Senhor dos Esgotos', hp: 2600, dmg: 28, def: 3, speed: 58, xp: 260, radius: 11, tint: 'rgba(255,210,80,0.22)', phases: [0.5] },
+  2: { id: 'warlord', base: 'orc', name: 'Grukk, o Senhor da Guerra', title: 'Flagelo das Profundezas', hp: 6000, dmg: 60, def: 8, speed: 44, xp: 650, radius: 12, tint: 'rgba(200,40,40,0.25)', phases: [0.6, 0.3] },
+  3: { id: 'archshaman', base: 'shaman', name: 'Xamã Ancião Vorh', title: 'Guardião do Abismo', hp: 12000, dmg: 112, def: 10, speed: 40, xp: 1300, radius: 12, tint: 'rgba(130,60,255,0.28)', phases: [0.6, 0.3] },
 };
 
 DG.Boss = class extends DG.Enemy {

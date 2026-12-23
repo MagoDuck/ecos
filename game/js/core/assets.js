@@ -11,6 +11,7 @@ DG.PATH = (() => {
   return {
     tileset: T + '1 Tiles/Tileset.png',
     heroes: { archer: '1 Characters/1/', knight: '1 Characters/2/', mage: '1 Characters/3/' },
+    merchant: 'game/assets/merchant/', // a maga do pacote com a roupa em outras cores (só a animação parada)
     enemies: {
       rat: '3 Dungeon Enemies/1/',
       goblin: '3 Dungeon Enemies/2/',
@@ -83,6 +84,7 @@ DG.Assets = {
       for (const d of DG.CHAR_DIRS) for (const a in DG.CHAR_ANIMS) out.push(`${base}${d}_${a}.png`);
     };
     Object.values(P.heroes).forEach(strips);
+    for (const d of DG.CHAR_DIRS) out.push(`${P.merchant}${d}_Idle.png`);
     Object.values(P.enemies).forEach(strips);
     out.push(...Object.values(P.fx), ...Object.values(P.anim));
     for (const [folder, n] of Object.entries(DG.OBJ_COUNTS)) for (let i = 1; i <= n; i++) out.push(P.obj(folder, i));

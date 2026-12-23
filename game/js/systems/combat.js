@@ -1,6 +1,30 @@
 'use strict';
 /* Regras de dano: crítico, defesa, bloqueio de escudo, roubo de vida, empurrão, números flutuantes. */
+/** Níveis de dificuldade: multiplicam o dano que o herói leva e a vida dos monstros e dos chefes. */
+DG.DIFFICULTY = {
+  easy: { name: 'Fácil', desc: 'Monstros mais fracos. Para conhecer a masmorra.', dmg: 0.6, hp: 0.85, boss: 0.7, color: '#7dff7d' },
+  normal: { name: 'Normal', desc: 'O desafio cresce a cada sala.', dmg: 1, hp: 1, boss: 1, color: '#ffe14a' },
+  hard: { name: 'Difícil', desc: 'Monstros mais fortes e resistentes. Para veteranos.', dmg: 1.4, hp: 1.25, boss: 1.35, color: '#ff7070' },
+};
+DG.DIFFICULTY_ORDER = ['easy', 'normal', 'hard'];
+
 DG.Combat = {
+  // a defesa do herói rende cada vez menos e nunca chega a cortar mais que 65% do dano
+  DEF_MAX: 0.65,
+  DEF_HALF: 14, // com esta defesa, metade do máximo
+  /** Parte do dano que a defesa do herói corta (0 a DEF_MAX). */
+  guard(def) {
+    const d = Math.max(0, def);
+    return (this.DEF_MAX * d) / (d + this.DEF_HALF);
+  },
+  /** Quanto o dano dos monstros e das armadilhas cresce com a profundidade (1 a 9). */
+  threat(depth) {
+    return 1 + 0.8 * (depth - 1) + 0.08 * (depth - 1) * (depth - 1);
+  },
+  /** Quanto a vida dos monstros comuns cresce com a profundidade. */
+  toughness(depth) {
+    return 1 + 0.45 * (depth - 1) + 0.04 * (depth - 1) * (depth - 1);
+  },
   reduce(dmg, def) {
     return dmg * (60 / (60 + Math.max(0, def) * 3));
   },
@@ -33,13 +57,13 @@ DG.Combat = {
 
   hitPlayer(game, p, base, opts = {}) {
     if (!p.alive || p.invuln > 0 || game.godMode) return 0;
-    let dmg = base * DG.rand.range(0.9, 1.1);
+    let dmg = base * game.diff.dmg * DG.rand.range(0.9, 1.1);
     let blocked = false;
     if (p.block > 0 && DG.rand.next() * 100 < p.block) {
       dmg *= 0.4;
       blocked = true;
     }
-    dmg = Math.max(1, Math.round(this.reduce(dmg, p.def)));
+    dmg = Math.max(1, Math.round(dmg * (1 - this.guard(p.def))));
     p.hp -= dmg;
     p.flash = 0.18;
     p.invuln = 0.55;
